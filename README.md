@@ -37,7 +37,7 @@ Unlike basic file copy tools, SmartFileMerger is designed for real-world scenari
    Run interactively with path autocomplete and prompts, or pass CLI arguments. With `--dry-run`, test the entire merge operation without writing or moving any files on disk.
 
 7. **GitHub Update Notification**  
-   Non-blocking check against GitHub Releases at startup with an unobtrusive notice when a newer version is available.
+   Non-blocking check against GitHub Releases at startup with an unobtrusive notice (including the `winget upgrade` command) when a newer version is available. The application never modifies or replaces itself.
 
 ---
 
@@ -63,31 +63,87 @@ src/SmartFileMerger/
 
 ## Getting Started
 
-### Prerequisites
+### Installation via WinGet (recommended)
+
+SmartFileMerger is distributed as a portable command-line tool through the [Windows Package Manager](https://learn.microsoft.com/windows/package-manager/winget/). WinGet registers the command alias `sfm` on your `PATH`:
+
+```powershell
+winget install --id Circularis.SmartFileMerger --exact
+```
+
+Upgrade and uninstall are handled by WinGet as well:
+
+```powershell
+winget upgrade --id Circularis.SmartFileMerger --exact
+winget uninstall --id Circularis.SmartFileMerger --exact
+```
+
+Alternatively, download the standalone `SmartFileMerger.exe` (plus its `.sha256` checksum) from [GitHub Releases](https://github.com/mrambow/smart-file-merger/releases) and run it from any folder. No installation step is required.
+
+### Usage
+
+Run in interactive wizard mode:
+```powershell
+sfm
+```
+
+Run with CLI parameters:
+```powershell
+sfm "C:\Path\To\Source" "D:\Path\To\Target"
+```
+
+Run in simulation mode (no disk modifications):
+```powershell
+sfm "C:\Path\To\Source" "D:\Path\To\Target" --dry-run
+```
+
+### Migrating from v1.x (legacy self-installer)
+
+Version 1.x copied itself to `%LocalAppData%\Programs\SmartFileMerger` and created Desktop and Start Menu shortcuts. Since v2.0.0 these artifacts are no longer created, updated, or removed by the application. Clean them up once with the following PowerShell snippets, then install via WinGet.
+
+**1. Preview** which legacy artifacts exist (read-only):
+```powershell
+$installDir = Join-Path $env:LOCALAPPDATA 'Programs\SmartFileMerger'
+$shortcuts  = @(
+    (Join-Path ([Environment]::GetFolderPath('Desktop'))  'SmartFileMerger.lnk'),
+    (Join-Path ([Environment]::GetFolderPath('Programs')) 'SmartFileMerger.lnk')
+)
+@($installDir) + $shortcuts | Where-Object { Test-Path -LiteralPath $_ }
+```
+
+**2. Remove** the legacy installation (aborts while the legacy copy is still running; a WinGet installation is not touched):
+```powershell
+$installDir = Join-Path $env:LOCALAPPDATA 'Programs\SmartFileMerger'
+$shortcuts  = @(
+    (Join-Path ([Environment]::GetFolderPath('Desktop'))  'SmartFileMerger.lnk'),
+    (Join-Path ([Environment]::GetFolderPath('Programs')) 'SmartFileMerger.lnk')
+)
+$running = Get-Process -Name SmartFileMerger -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -like "$installDir\*" }
+if ($running) { throw 'Legacy SmartFileMerger is still running. Close it and retry.' }
+
+foreach ($path in @($installDir) + $shortcuts) {
+    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+}
+```
+
+**3. Switch** to WinGet:
+```powershell
+winget install --id Circularis.SmartFileMerger --exact
+sfm "C:\Path\To\Source" "D:\Path\To\Target" --dry-run
+```
+
+### Building from Source
+
+Prerequisites:
 
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or later
 - Windows 10, Windows 11, or Windows Server 2022+
 
-### Installation & Run
-
-Clone the repository:
+Clone the repository and run:
 ```bash
 git clone https://github.com/mrambow/smart-file-merger.git
 cd smart-file-merger
-```
-
-Run in interactive wizard mode:
-```bash
-dotnet run --project src/SmartFileMerger
-```
-
-Run with CLI parameters:
-```bash
-dotnet run --project src/SmartFileMerger -- "C:\Path\To\Source" "D:\Path\To\Target"
-```
-
-Run in simulation mode (no disk modifications):
-```bash
 dotnet run --project src/SmartFileMerger -- "C:\Path\To\Source" "D:\Path\To\Target" --dry-run
 ```
 
@@ -113,7 +169,7 @@ dotnet test
 - **Contributor & Agent Guidelines**: Detailed architectural rules (DDD, Ponytail Principle, Windows Filesystem robustness) are specified in [AGENTS.md](AGENTS.md).
 - **Automated CI**: GitHub Actions validates builds and runs the test suite across all pull requests and pushes to `main`.
 - **Code Review Gatekeeper (CodeRabbit)**: AI-driven code reviews via CodeRabbit ([.coderabbit.yaml](.coderabbit.yaml)), strictly gated by maintainer trigger (opt-in `review` label) to prevent unauthorized token usage.
-- **Automated Release Pipeline**: Merging any PR into `main` automatically triggers the release workflow ([.github/workflows/release.yml](.github/workflows/release.yml)), which creates the semantic version tag (starting with `v1.0.0`), compiles the standalone Windows x64 single-file executable (`SmartFileMerger.exe`), computes its SHA256 checksum (`SmartFileMerger.exe.sha256`), and publishes the GitHub Release.
+- **Automated Release Pipeline**: Merging any PR into `main` automatically triggers the release workflow ([.github/workflows/release.yml](.github/workflows/release.yml)), which creates the semantic version tag (starting with `v1.0.0`), compiles the standalone Windows x64 single-file executable (`SmartFileMerger.exe`), computes its SHA256 checksum (`SmartFileMerger.exe.sha256`), publishes the GitHub Release, and submits the new version to WinGet (`Circularis.SmartFileMerger`) via [winget-releaser](https://github.com/vedantmgoyal9/winget-releaser) once the `WINGET_TOKEN` secret is configured.
 
 ---
 
