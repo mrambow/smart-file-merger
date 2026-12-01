@@ -23,6 +23,8 @@ jobs:
     name: Build & Release
     runs-on: windows-latest
     timeout-minutes: 15
+    env:
+      WINGET_PUBLISH_ENABLED: ${{ secrets.WINGET_TOKEN != '' }}
 
     steps:
       - name: Checkout repository
@@ -138,3 +140,14 @@ jobs:
             ./publish/SmartFileMerger.exe
             ./publish/SmartFileMerger.exe.sha256
           generate_release_notes: true
+
+      # Requires the package to already exist in microsoft/winget-pkgs (initial submission is manual)
+      # and the repository secret WINGET_TOKEN (classic PAT, public_repo scope, fork of winget-pkgs).
+      - name: Publish to WinGet
+        if: steps.version.outputs.skip != 'true' && env.WINGET_PUBLISH_ENABLED == 'true'
+        uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
+        with:
+          identifier: Circularis.SmartFileMerger
+          installers-regex: 'SmartFileMerger\.exe$'
+          release-tag: ${{ steps.version.outputs.tag }}
+          token: ${{ secrets.WINGET_TOKEN }}
