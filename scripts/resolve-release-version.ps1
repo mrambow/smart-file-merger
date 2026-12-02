@@ -7,16 +7,16 @@ param(
 $ErrorActionPreference = "Stop"
 
 function Main {
-    if (IsReleaseSkipped $CommitMessage) {
-        Write-Output "Release skipped via commit message directive."
-        WriteOutput "skip" "true"
-        return
-    }
-
     if (-not [string]::IsNullOrWhiteSpace($ExplicitTagName)) {
         $tag = NormalizeTag $ExplicitTagName
         $version = $tag.TrimStart('v')
         WriteOutputValues $tag $version "false"
+        return
+    }
+
+    if (IsReleaseSkipped $CommitMessage) {
+        Write-Output "Release skipped via commit message directive."
+        WriteOutput "skip" "true"
         return
     }
 

@@ -54,6 +54,16 @@ try {
     $rejected = $false
     try { WriteOutputValues 'v1.2.3' '1.2.3;whoami' 'false' } catch { $rejected = $true }
     AssertEqual $rejected $true
+
+    Remove-Item $outputPath -ErrorAction SilentlyContinue
+    $script:ExplicitTagName = 'v2.0.0'
+    $script:CommitMessage = 'docs: note [skip release]'
+    try {
+        Main
+        AssertEqual ((Get-Content $outputPath) -join '|') 'tag=v2.0.0|version=2.0.0|skip=false'
+    } finally {
+        $script:ExplicitTagName = ''
+    }
 } finally {
     Remove-Item $outputPath -ErrorAction SilentlyContinue
 }
