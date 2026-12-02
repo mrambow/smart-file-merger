@@ -1,7 +1,7 @@
 # Design-Spezifikation: SmartFileMerger Installer & Self-Updater
 
 **Datum:** 2026-11-05  
-**Status:** In Review  
+**Status:** Superseded by [#5](https://github.com/mrambow/smart-file-merger/issues/5) (pure CLI via WinGet, installer & self-updater removed in v2.0.0)  
 **Autor:** Marc Rambow & Antigravity  
 **Repository:** [github.com/mrambow/smart-file-merger](https://github.com/mrambow/smart-file-merger)  
 **Target:** .NET 10.0 (C# 14), Windows x64 (Self-Contained Single-File)  

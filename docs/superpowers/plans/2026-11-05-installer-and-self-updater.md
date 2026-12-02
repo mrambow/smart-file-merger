@@ -1,5 +1,7 @@
 # SmartFileMerger Standalone Installer & Self-Updater Implementation Plan
 
+> **Status: Superseded** by [#5](https://github.com/mrambow/smart-file-merger/issues/5). The installer and self-updater were removed in v2.0.0; SmartFileMerger is distributed as a pure CLI via WinGet (`Circularis.SmartFileMerger`). Do not re-implement this plan.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Provide zero-dependency standalone distribution (win-x64 self-contained), 1-click auto-setup to `%LocalAppData%` with desktop/start menu shortcuts, and seamless in-app self-updating via GitHub Releases.
