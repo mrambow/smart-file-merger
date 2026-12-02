@@ -82,6 +82,8 @@ Alternatively, download the standalone `SmartFileMerger.exe` (plus its `.sha256`
 
 ### Usage
 
+If you downloaded `SmartFileMerger.exe` directly without WinGet, replace `sfm` with `.\SmartFileMerger.exe` (or its full path) in the examples below.
+
 Run in interactive wizard mode:
 ```powershell
 sfm
@@ -119,7 +121,7 @@ $shortcuts  = @(
     (Join-Path ([Environment]::GetFolderPath('Programs')) 'SmartFileMerger.lnk')
 )
 $running = Get-Process -Name SmartFileMerger -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -like "$installDir\*" }
+    Where-Object { $_.Path -like ([WildcardPattern]::Escape($installDir) + '\*') }
 if ($running) { throw 'Legacy SmartFileMerger is still running. Close it and retry.' }
 
 foreach ($path in @($installDir) + $shortcuts) {
@@ -169,7 +171,7 @@ dotnet test
 - **Contributor & Agent Guidelines**: Detailed architectural rules (DDD, Ponytail Principle, Windows Filesystem robustness) are specified in [AGENTS.md](AGENTS.md).
 - **Automated CI**: GitHub Actions validates builds and runs the test suite across all pull requests and pushes to `main`.
 - **Code Review Gatekeeper (CodeRabbit)**: AI-driven code reviews via CodeRabbit ([.coderabbit.yaml](.coderabbit.yaml)), strictly gated by maintainer trigger (opt-in `review` label) to prevent unauthorized token usage.
-- **Automated Release Pipeline**: Merging any PR into `main` automatically triggers the release workflow ([.github/workflows/release.yml](.github/workflows/release.yml)), which creates the semantic version tag (starting with `v1.0.0`), compiles the standalone Windows x64 single-file executable (`SmartFileMerger.exe`), computes its SHA256 checksum (`SmartFileMerger.exe.sha256`), publishes the GitHub Release, and submits the new version to WinGet (`Circularis.SmartFileMerger`) via [winget-releaser](https://github.com/vedantmgoyal9/winget-releaser) once the `WINGET_TOKEN` secret is configured.
+- **Automated Release Pipeline**: Merging any PR into `main` automatically triggers the release workflow ([.github/workflows/release.yml](.github/workflows/release.yml)), which creates the semantic version tag (starting with `v1.0.0`), compiles the standalone Windows x64 single-file executable (`SmartFileMerger.exe`), computes its SHA256 checksum (`SmartFileMerger.exe.sha256`), publishes the GitHub Release, and submits subsequent versions to WinGet (`Circularis.SmartFileMerger`) via [winget-releaser](https://github.com/vedantmgoyal9/winget-releaser) once the initial package has been manually published to `microsoft/winget-pkgs` and the `WINGET_TOKEN` secret is configured.
 
 ---
 
