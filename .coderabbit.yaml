@@ -4,20 +4,24 @@ early_access: false
 
 reviews:
   profile: "chill"
-  request_changes_workflow: false
   high_level_summary: true
   poem: false
   collapse_walkthrough: false
 
-  # 1. Nur reviewen, nichts automatisch committen oder generieren
-  committable_suggestions: false
+  # 1. Auto-Approval & Eigen-Approval (Minor-Befunde bleiben beratend)
+  auto_approvals:
+    enabled: true
+    allow_author_approval: true
+    min_blocking_severity: "major"
+
+  # 2. Keine automatische Generierung von Docstrings oder Unit-Tests
   finishing_touches:
     docstrings:
       enabled: false
     unit_tests:
       enabled: false
 
-  # 2. Schutz vor PR-Spam + Inkrementelles Weiterprüfen nach Freigabe
+  # 3. Schutz vor PR-Spam + Inkrementelles Weiterprüfen nach Freigabe
   auto_review:
     enabled: false
     auto_incremental_review: true
@@ -29,14 +33,14 @@ reviews:
       - "dependabot[bot]"
       - "renovate[bot]"
 
-  # 3. Build-Artefakte ausschließen
+  # 4. Build-Artefakte ausschließen
   path_filters:
     - "!**/bin/**"
     - "!**/obj/**"
     - "!*.lock"
     - "!*.min.*"
 
-  # 4. Architektur- und Coding-Vorgaben (AGENTS.md)
+  # 5. Architektur- und Coding-Vorgaben (AGENTS.md)
   path_instructions:
     - path: "src/**"
       instructions: |
