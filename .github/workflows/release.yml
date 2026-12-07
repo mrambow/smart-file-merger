@@ -61,15 +61,34 @@ jobs:
               }
           }
 
-          $headMsg = $(git log -1 --pretty=%B)
-          if ($headMsg -match '(?i)\[(skip release|no release)\]') {
-              $commitMsg = "[skip release]"
-          } elseif ($latestTag) {
-              $commitMsg = (git log "$latestTag..HEAD" --pretty=format:"%B") -join "`n"
-          } else {
-              $commitMsg = (git log HEAD --pretty=format:"%B") -join "`n"
-          }
+          $headMsg = (git log -1 --pretty=format:"%B") -join "`n"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $mergedTipMsg = ""
+          $secondParent = $(git rev-parse -q --verify "HEAD^2" 2>$null)
+          if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($secondParent)) {
+              $mergedTipMsg = (git log -1 $secondParent --pretty=format:"%B") -join "`n"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+          if (-not [string]::IsNullOrWhiteSpace($env:INPUT_TAG_NAME)) {
+              $commitMsg = ""
+          } elseif ($headMsg -match '(?i)\[(skip release|no release)\]' -or $mergedTipMsg -match '(?i)\[(skip release|no release)\]') {
+              $commitMsg = "[skip release]"
+          } else {
+              $range = if ($latestTag) { "$latestTag..HEAD" } else { "HEAD" }
+              $hashes = @(git rev-list $range)
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+              $eligible = foreach ($h in $hashes) {
+                  $msg = (git log -1 $h --pretty=format:"%B") -join "`n"
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  if ($msg -notmatch '(?i)\[(skip release|no release)\]') {
+                      $msg
+                  }
+              }
+              $commitMsg = if ($eligible) { $eligible -join "`n" } else { "[skip release]" }
+          }
 
           pwsh -File ./scripts/resolve-release-version.ps1 `
             -ExplicitTagName "$env:INPUT_TAG_NAME" `
