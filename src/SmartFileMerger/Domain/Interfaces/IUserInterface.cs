@@ -15,7 +15,9 @@ public interface IUserInterface
 
     bool ConfirmMerge(DirectoryRoot source, DirectoryRoot target, bool isDryRun);
 
-    void RunWithProgress(int totalFiles, Action<Action<string, int>> work);
+    void RunWithStatus(string statusMessage, Action work);
+
+    void RunWithProgress(Action<Action<MergeProgressUpdate>> work);
 
     void DisplayMergeSummary(MergeSummary summary);
 

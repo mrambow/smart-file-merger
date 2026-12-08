@@ -43,6 +43,9 @@ public sealed record RelativeFilePath
 
     public string? DirectoryName => Path.GetDirectoryName(Value);
 
+    public RelativeFolderPath Folder =>
+        string.IsNullOrEmpty(DirectoryName) ? RelativeFolderPath.Root : new RelativeFolderPath(DirectoryName);
+
     private static bool ContainsPathTraversal(string path)
     {
         var normalized = path.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);

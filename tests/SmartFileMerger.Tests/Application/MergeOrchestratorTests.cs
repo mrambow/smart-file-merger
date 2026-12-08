@@ -18,6 +18,7 @@ public sealed class MergeOrchestratorTests
 
     private readonly DirectoryRoot _source = new(@"C:\Source");
     private readonly DirectoryRoot _target = new(@"C:\Target");
+    private Action<MergeProgressUpdate> _onProgressUpdate = _ => { };
 
     public MergeOrchestratorTests()
     {
@@ -36,14 +37,20 @@ public sealed class MergeOrchestratorTests
         _fileSystem.DirectoryExists(_source.FullPath).Returns(true);
         _fileSystem.DirectoryExists(_target.FullPath).Returns(true);
 
-        // Default: Execute progress callback synchronously
-        _ui.When(x => x.RunWithProgress(Arg.Any<int>(), Arg.Any<Action<Action<string, int>>>()))
+        // Default: Execute status & progress callbacks synchronously
+        _ui.When(x => x.RunWithStatus(Arg.Any<string>(), Arg.Any<Action>()))
+           .Do(callInfo => callInfo.Arg<Action>()());
+
+        _ui.When(x => x.RunWithProgress(Arg.Any<Action<Action<MergeProgressUpdate>>>()))
            .Do(callInfo =>
            {
-               var work = callInfo.Arg<Action<Action<string, int>>>();
-               work((_, _) => { });
+               var work = callInfo.Arg<Action<Action<MergeProgressUpdate>>>();
+               work(update => _onProgressUpdate(update));
            });
     }
+
+    private static ScannedFile Scanned(string relativePath, long sizeInBytes) =>
+        new(new RelativeFilePath(relativePath), sizeInBytes);
 
     #region Constructor Guard Tests
 
@@ -132,7 +139,7 @@ public sealed class MergeOrchestratorTests
     {
         // Arrange
         _fileSystem.DirectoryExists(_target.FullPath).Returns(false);
-        _fileSystem.GetAllRelativeFilePaths(_source).Returns([]);
+        _fileSystem.ScanFiles(_source).Returns([]);
 
         // Act
         await _orchestrator.ExecuteAsync(_source, _target, isDryRun: false);
@@ -146,7 +153,7 @@ public sealed class MergeOrchestratorTests
     {
         // Arrange
         _fileSystem.DirectoryExists(_target.FullPath).Returns(false);
-        _fileSystem.GetAllRelativeFilePaths(_source).Returns([]);
+        _fileSystem.ScanFiles(_source).Returns([]);
 
         // Act
         await _orchestrator.ExecuteAsync(_source, _target, isDryRun: true);
@@ -164,7 +171,7 @@ public sealed class MergeOrchestratorTests
     {
         // Arrange
         var relPath = new RelativeFilePath("documents/report.pdf");
-        _fileSystem.GetAllRelativeFilePaths(_source).Returns([relPath]);
+        _fileSystem.ScanFiles(_source).Returns([new ScannedFile(relPath, 1024)]);
         _fileSystem.FileExists(@"C:\Target\documents\report.pdf").Returns(false);
 
         // Act
@@ -192,7 +199,7 @@ public sealed class MergeOrchestratorTests
     {
         // Arrange
         var relPath = new RelativeFilePath("photo.jpg");
-        _fileSystem.GetAllRelativeFilePaths(_source).Returns([relPath]);
+        _fileSystem.ScanFiles(_source).Returns([new ScannedFile(relPath, 1024)]);
         _fileSystem.FileExists(@"C:\Target\photo.jpg").Returns(true);
 
         var timestamp = new DateTime(2026, 11, 4, 12, 0, 0, DateTimeKind.Utc);
@@ -225,7 +232,7 @@ public sealed class MergeOrchestratorTests
     {
         // Arrange
         var relPath = new RelativeFilePath("data.csv");
-        _fileSystem.GetAllRelativeFilePaths(_source).Returns([relPath]);
+        _fileSystem.ScanFiles(_source).Returns([new ScannedFile(relPath, 2048)]);
         _fileSystem.FileExists(@"C:\Target\data.csv").Returns(true);
 
         var timestamp = new DateTime(2026, 11, 4, 12, 0, 0, DateTimeKind.Utc);
@@ -258,7 +265,7 @@ public sealed class MergeOrchestratorTests
     {
         // Arrange
         var relPath = new RelativeFilePath("data.csv");
-        _fileSystem.GetAllRelativeFilePaths(_source).Returns([relPath]);
+        _fileSystem.ScanFiles(_source).Returns([new ScannedFile(relPath, 2048)]);
         _fileSystem.FileExists(@"C:\Target\data.csv").Returns(true);
 
         var timestamp = new DateTime(2026, 11, 4, 12, 0, 0, DateTimeKind.Utc);
@@ -297,7 +304,7 @@ public sealed class MergeOrchestratorTests
         // Arrange
         var relPath1 = new RelativeFilePath("locked.txt");
         var relPath2 = new RelativeFilePath("success.txt");
-        _fileSystem.GetAllRelativeFilePaths(_source).Returns([relPath1, relPath2]);
+        _fileSystem.ScanFiles(_source).Returns([new ScannedFile(relPath1, 100), new ScannedFile(relPath2, 200)]);
 
         _fileSystem.FileExists(@"C:\Target\locked.txt").Returns(false);
         _fileSystem.FileExists(@"C:\Target\success.txt").Returns(false);
@@ -322,7 +329,7 @@ public sealed class MergeOrchestratorTests
     {
         // Arrange
         var relPath = new RelativeFilePath("forbidden.txt");
-        _fileSystem.GetAllRelativeFilePaths(_source).Returns([relPath]);
+        _fileSystem.ScanFiles(_source).Returns([new ScannedFile(relPath, 100)]);
         _fileSystem.FileExists(@"C:\Target\forbidden.txt").Returns(false);
 
         _fileSystem.When(x => x.MoveFile(@"C:\Source\forbidden.txt", @"C:\Target\forbidden.txt", overwrite: false))
@@ -342,7 +349,7 @@ public sealed class MergeOrchestratorTests
     {
         // Arrange
         var relPath = new RelativeFilePath("conflict.txt");
-        _fileSystem.GetAllRelativeFilePaths(_source).Returns([relPath]);
+        _fileSystem.ScanFiles(_source).Returns([new ScannedFile(relPath, 200)]);
         _fileSystem.FileExists(@"C:\Target\conflict.txt").Returns(true);
 
         var timestamp = new DateTime(2026, 11, 4, 12, 0, 0, DateTimeKind.Utc);
@@ -380,7 +387,11 @@ public sealed class MergeOrchestratorTests
         var relIdentical = new RelativeFilePath("identical.txt");
         var relConflict = new RelativeFilePath("conflict.txt");
 
-        _fileSystem.GetAllRelativeFilePaths(_source).Returns([relDirect, relIdentical, relConflict]);
+        _fileSystem.ScanFiles(_source).Returns([
+            new ScannedFile(relDirect, 150),
+            new ScannedFile(relIdentical, 100),
+            new ScannedFile(relConflict, 200)
+        ]);
 
         _fileSystem.FileExists(@"C:\Target\direct.txt").Returns(false);
         _fileSystem.FileExists(@"C:\Target\identical.txt").Returns(true);
@@ -428,7 +439,7 @@ public sealed class MergeOrchestratorTests
     public async Task ExecuteAsync_WhenNotDryRun_RemovesEmptyDirectoriesInSource()
     {
         // Arrange
-        _fileSystem.GetAllRelativeFilePaths(_source).Returns([]);
+        _fileSystem.ScanFiles(_source).Returns([]);
 
         // Act
         await _orchestrator.ExecuteAsync(_source, _target, isDryRun: false);
@@ -441,7 +452,7 @@ public sealed class MergeOrchestratorTests
     public async Task ExecuteAsync_WhenRemoveEmptyDirectoriesThrowsIOException_CatchesAndIncrementsErrors()
     {
         // Arrange
-        _fileSystem.GetAllRelativeFilePaths(_source).Returns([]);
+        _fileSystem.ScanFiles(_source).Returns([]);
         _fileSystem.When(x => x.RemoveEmptyDirectories(_source))
                    .Do(_ => throw new IOException("Cannot remove folder"));
 
@@ -451,6 +462,157 @@ public sealed class MergeOrchestratorTests
         // Assert
         summary.ErrorsOccurred.Should().Be(1);
         _ui.Received(1).ShowWarning(Arg.Is<string>(msg => msg.Contains("Cannot remove folder")));
+    }
+
+    #endregion
+
+    #region Progress & Folder Batching Tests
+
+    [Fact]
+    public async Task ExecuteAsync_WhenScanningSource_UsesRunWithStatusAndSkipsProgressWhenEmpty()
+    {
+        // Arrange
+        _fileSystem.ScanFiles(_source).Returns([]);
+
+        // Act
+        await _orchestrator.ExecuteAsync(_source, _target, isDryRun: false);
+
+        // Assert
+        _ui.Received(1).RunWithStatus(
+            MergeOrchestrator.ScanSourceStatusMessage,
+            Arg.Any<Action>());
+        _ui.DidNotReceive().RunWithProgress(Arg.Any<Action<Action<MergeProgressUpdate>>>());
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenFilesInMultipleFoldersAreOutOfOrder_ProcessesDeterministicallyByFolder()
+    {
+        // Arrange
+        var movedOrder = new List<string>();
+        _fileSystem.ScanFiles(_source).Returns([
+            Scanned(@"b_folder\z.txt", 300),
+            Scanned(@"a_folder\second.txt", 200),
+            Scanned("root.txt", 100),
+            Scanned(@"a_folder\first.txt", 150)
+        ]);
+        _fileSystem.FileExists(Arg.Any<string>()).Returns(false);
+        _fileSystem.When(x => x.MoveFile(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>()))
+                   .Do(callInfo => movedOrder.Add(callInfo.ArgAt<string>(0)));
+
+        // Act
+        await _orchestrator.ExecuteAsync(_source, _target, isDryRun: false);
+
+        // Assert
+        movedOrder.Should().Equal(
+            @"C:\Source\root.txt",
+            @"C:\Source\a_folder\first.txt",
+            @"C:\Source\a_folder\second.txt",
+            @"C:\Source\b_folder\z.txt");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenProcessingMixedOutcomesAndErrors_EmitsAccurateLiveProgressSnapshots()
+    {
+        // Arrange
+        var capturedUpdates = new List<MergeProgressUpdate>();
+        _onProgressUpdate = update => capturedUpdates.Add(update);
+
+        var timestamp = new DateTime(2026, 11, 4, 12, 0, 0, DateTimeKind.Utc);
+
+        // Root: 1 direct move, 1 locked IOException; Subfolder "sub": 1 identical duplicate, 1 conflict
+        _fileSystem.ScanFiles(_source).Returns([
+            Scanned(@"sub\dup.txt", 200),
+            Scanned("direct.txt", 100),
+            Scanned(@"sub\conflict.txt", 300),
+            Scanned("locked.txt", 150)
+        ]);
+
+        _fileSystem.FileExists(@"C:\Target\direct.txt").Returns(false);
+        _fileSystem.FileExists(@"C:\Target\locked.txt").Returns(false);
+        _fileSystem.FileExists(@"C:\Target\sub\dup.txt").Returns(true);
+        _fileSystem.FileExists(@"C:\Target\sub\conflict.txt").Returns(true);
+
+        _fileSystem.When(x => x.MoveFile(@"C:\Source\locked.txt", @"C:\Target\locked.txt", overwrite: false))
+                   .Do(_ => throw new IOException("Locked"));
+
+        _fileSystem.GetMetadata(@"C:\Source\sub\dup.txt")
+            .Returns(new FileMetadata(@"C:\Source\sub\dup.txt", 200, timestamp, timestamp));
+        _fileSystem.GetMetadata(@"C:\Target\sub\dup.txt")
+            .Returns(new FileMetadata(@"C:\Target\sub\dup.txt", 200, timestamp, timestamp));
+
+        _fileSystem.GetMetadata(@"C:\Source\sub\conflict.txt")
+            .Returns(new FileMetadata(@"C:\Source\sub\conflict.txt", 300, timestamp, timestamp));
+        _fileSystem.GetMetadata(@"C:\Target\sub\conflict.txt")
+            .Returns(new FileMetadata(@"C:\Target\sub\conflict.txt", 100, timestamp, timestamp));
+
+        var skipStrategy = _strategies.First(s => s.Key == SkipConflictStrategy.StrategyKey);
+        _ui.PromptForConflictResolution(Arg.Any<FileConflict>(), 1, 1, Arg.Any<IReadOnlyList<IConflictResolutionStrategy>>())
+           .Returns(skipStrategy);
+
+        // Act
+        var summary = await _orchestrator.ExecuteAsync(_source, _target, isDryRun: false);
+
+        // Assert
+        summary.TotalFilesScanned.Should().Be(4);
+        summary.FilesMovedDirectly.Should().Be(1);
+        summary.IdenticalFilesSkipped.Should().Be(1);
+        summary.ConflictsSkipped.Should().Be(1);
+        summary.ErrorsOccurred.Should().Be(1);
+
+        // 4 files * 2 updates (BeginFile + CompleteFile) = 8 snapshots
+        capturedUpdates.Should().HaveCount(8);
+
+        // Root BeginFile -> CompleteFile for direct.txt
+        capturedUpdates[0].CurrentFolder.Folder.IsRoot.Should().BeTrue();
+        capturedUpdates[0].CurrentFolder.ProcessedFiles.Should().Be(0);
+        capturedUpdates[1].FilesMovedDirectly.Should().Be(1);
+        capturedUpdates[1].ProcessedFiles.Should().Be(1);
+
+        // Locked file IOException still triggers CompleteFile with ErrorsOccurred = 1 and folder 2/2
+        capturedUpdates[3].CurrentFile.Value.Should().Be("locked.txt");
+        capturedUpdates[3].ErrorsOccurred.Should().Be(1);
+        capturedUpdates[3].CurrentFolder.ProcessedFiles.Should().Be(2);
+        capturedUpdates[3].CurrentFolder.TotalFiles.Should().Be(2);
+
+        // Subfolder "sub" resets folder counter to 0/2 on BeginFile, then advances through conflict + duplicate
+        capturedUpdates[4].CurrentFolder.Folder.Value.Should().Be("sub");
+        capturedUpdates[4].CurrentFolder.ProcessedFiles.Should().Be(0);
+        capturedUpdates[4].CurrentFolder.TotalFiles.Should().Be(2);
+
+        var finalUpdate = capturedUpdates[^1];
+        finalUpdate.ProcessedFiles.Should().Be(4);
+        finalUpdate.TotalFiles.Should().Be(4);
+        finalUpdate.ProcessedBytes.Should().Be(750);
+        finalUpdate.TotalBytes.Should().Be(750);
+        finalUpdate.FilesMovedDirectly.Should().Be(1);
+        finalUpdate.IdenticalFilesSkipped.Should().Be(1);
+        finalUpdate.ConflictsQueued.Should().Be(1);
+        finalUpdate.ErrorsOccurred.Should().Be(1);
+        finalUpdate.CurrentFolder.ProcessedFiles.Should().Be(2);
+        finalUpdate.CurrentFolder.TotalFiles.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenCancelledDuringProcessing_ThrowsOperationCanceledExceptionAndSkipsRemainingFiles()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        _fileSystem.ScanFiles(_source).Returns([
+            Scanned("first.txt", 100),
+            Scanned("second.txt", 200)
+        ]);
+        _fileSystem.FileExists(Arg.Any<string>()).Returns(false);
+        _fileSystem.When(x => x.MoveFile(@"C:\Source\first.txt", @"C:\Target\first.txt", overwrite: false))
+                   .Do(_ => cts.Cancel());
+
+        // Act
+        var act = () => _orchestrator.ExecuteAsync(_source, _target, isDryRun: false, cts.Token);
+
+        // Assert
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        _fileSystem.Received(1).MoveFile(@"C:\Source\first.txt", @"C:\Target\first.txt", overwrite: false);
+        _fileSystem.DidNotReceive().MoveFile(@"C:\Source\second.txt", Arg.Any<string>(), Arg.Any<bool>());
+        _fileSystem.DidNotReceive().RemoveEmptyDirectories(Arg.Any<DirectoryRoot>());
     }
 
     #endregion
