@@ -94,6 +94,8 @@ public sealed class RelativeFilePathTests
         relativePath.Extension.Should().Be(".pdf");
         relativePath.FileNameWithoutExtension.Should().Be("document");
         relativePath.DirectoryName.Should().BeEmpty();
+        relativePath.Folder.Should().Be(RelativeFolderPath.Root);
+        relativePath.Folder.IsRoot.Should().BeTrue();
     }
 
     [Fact]
@@ -107,5 +109,7 @@ public sealed class RelativeFilePathTests
         relativePath.Extension.Should().Be(".png");
         relativePath.FileNameWithoutExtension.Should().Be("image");
         relativePath.DirectoryName.Should().Be(@"sub\nested");
+        relativePath.Folder.Should().Be(new RelativeFolderPath(@"sub\nested"));
+        relativePath.Folder.IsRoot.Should().BeFalse();
     }
 }

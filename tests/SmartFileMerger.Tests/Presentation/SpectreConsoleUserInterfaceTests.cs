@@ -73,6 +73,15 @@ public class SpectreConsoleUserInterfaceTests
         act.Should().Throw<ArgumentException>();
     }
 
+    [Fact]
+    public void ShowUpdateNotice_WhenReleaseUrlNotHttps_RendersEscapedTextWithoutLinkMarkup()
+    {
+        _sut.ShowUpdateNotice("2.1.0", "http://example.com/release");
+
+        _console.Output.Should().Contain("2.1.0");
+        _console.Output.Should().Contain("http://example.com/release");
+    }
+
     #endregion
 
     #region ShowInfo / ShowWarning / ShowError Tests
@@ -160,26 +169,246 @@ public class SpectreConsoleUserInterfaceTests
 
     #endregion
 
-    #region RunWithProgress Tests
+    #region RunWithStatus & RunWithProgress Tests
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void RunWithStatus_WhenMessageInvalid_ThrowsArgumentException(string? invalidMessage)
+    {
+        var act = () => _sut.RunWithStatus(invalidMessage!, () => { });
+
+        act.Should().Throw<ArgumentException>();
+    }
 
     [Fact]
-    public void RunWithProgress_WhenExecuted_CallsWorkAndReportsProgress()
+    public void RunWithStatus_WhenWorkNull_ThrowsArgumentNullException()
     {
-        // Arrange
-        var processedItems = new List<string>();
+        var act = () => _sut.RunWithStatus("Scanne …", null!);
 
-        // Act
-        _sut.RunWithProgress(2, report =>
+        act.Should().Throw<ArgumentNullException>();
+    }
+
+    [Fact]
+    public void RunWithStatus_WhenExecuted_ExecutesActionAndEscapesStatusMarkup()
+    {
+        var executed = false;
+
+        _sut.RunWithStatus("Scanne [Quellverzeichnis] …", () => executed = true);
+
+        executed.Should().BeTrue();
+        _console.Output.Should().Contain("Scanne [Quellverzeichnis]");
+    }
+
+    [Fact]
+    public void RunWithProgress_WhenExecuted_RendersOverallAndFolderMetricsEtasAndStatusFooter()
+    {
+        var rootFolder = new FolderProgressInfo(RelativeFolderPath.Root, 1, 2, 512L * 1024L, 1024L * 1024L, TimeSpan.FromSeconds(5));
+        var rootUpdate = new MergeProgressUpdate(
+            processedFiles: 1,
+            totalFiles: 5800,
+            processedBytes: 512L * 1024L,
+            totalBytes: 2L * 1024L * 1024L * 1024L,
+            elapsed: TimeSpan.FromSeconds(74),
+            estimatedRemaining: TimeSpan.FromSeconds(222),
+            currentFolder: rootFolder,
+            currentFile: new RelativeFilePath("readme.txt"),
+            filesMovedDirectly: 1,
+            identicalFilesSkipped: 0,
+            conflictsQueued: 0,
+            errorsOccurred: 0);
+
+        var subFolder = new FolderProgressInfo(new RelativeFolderPath(@"Urlaub\2025"), 18, 45, 128L * 1024L * 1024L, 210L * 1024L * 1024L, TimeSpan.FromSeconds(9));
+        var subUpdate = new MergeProgressUpdate(
+            processedFiles: 1420,
+            totalFiles: 5800,
+            processedBytes: 412L * 1024L * 1024L,
+            totalBytes: 2L * 1024L * 1024L * 1024L,
+            elapsed: TimeSpan.FromSeconds(74),
+            estimatedRemaining: TimeSpan.FromSeconds(222),
+            currentFolder: subFolder,
+            currentFile: new RelativeFilePath(@"Urlaub\2025\strand.jpg"),
+            filesMovedDirectly: 1400,
+            identicalFilesSkipped: 15,
+            conflictsQueued: 4,
+            errorsOccurred: 1);
+
+        _sut.RunWithProgress(report =>
         {
-            report("file1.txt", 1);
-            processedItems.Add("file1.txt");
-
-            report("file2.txt", 1);
-            processedItems.Add("file2.txt");
+            report(rootUpdate);
+            report(subUpdate);
         });
 
-        // Assert
-        processedItems.Should().ContainInOrder("file1.txt", "file2.txt");
+        _console.Output.Should().Contain("Gesamt");
+        _console.Output.Should().Contain("(Stammverzeichnis)");
+        _console.Output.Should().Contain(@"Urlaub\2025");
+        _console.Output.Should().Contain("1.420 / 5.800 Dateien");
+        _console.Output.Should().Contain("18 / 45 Dateien");
+        _console.Output.Should().Contain("01:14 | ETA 03:42");
+        _console.Output.Should().Contain("ETA 00:09");
+        _console.Output.Should().Contain("strand.jpg");
+        _console.Output.Should().Contain("Verschoben: 1.400");
+        _console.Output.Should().Contain("Duplikate: 15");
+        _console.Output.Should().Contain("Konflikte: 4");
+        _console.Output.Should().Contain("Fehler: 1");
+    }
+
+    [Fact]
+    public void RunWithProgress_WhenEtaIsNull_RendersMissingEtaPlaceholder()
+    {
+        var folder = new FolderProgressInfo(new RelativeFolderPath("docs"), 0, 3, 0, 1024, null);
+        var update = new MergeProgressUpdate(
+            0, 3, 0, 1024, TimeSpan.Zero, null,
+            folder, new RelativeFilePath(@"docs\a.txt"), 0, 0, 0, 0);
+
+        _sut.RunWithProgress(report => report(update));
+
+        _console.Output.Should().Contain("00:00 | ETA --:--");
+        _console.Output.Should().Contain("ETA --:--");
+    }
+
+    [Fact]
+    public void RunWithProgress_WhenDurationsExceedOneHourAndHundredHours_FormatsHoursMinutesSeconds()
+    {
+        var folder = new FolderProgressInfo(new RelativeFolderPath("big"), 1, 2, 100, 200, TimeSpan.FromHours(120));
+        var update = new MergeProgressUpdate(
+            1, 2, 100, 200,
+            elapsed: new TimeSpan(1, 5, 9),
+            estimatedRemaining: TimeSpan.FromHours(120),
+            currentFolder: folder,
+            currentFile: new RelativeFilePath(@"big\archive.iso"),
+            0, 0, 0, 0);
+
+        _sut.RunWithProgress(report => report(update));
+
+        _console.Output.Should().Contain("01:05:09 | ETA 120:00:00");
+        _console.Output.Should().Contain("ETA 120:00:00");
+    }
+
+    [Fact]
+    public void RunWithProgress_WhenFolderSwitchesFromLargeFinishedFolderToSmallNewFolder_DoesNotShowHundredPercentForNewFolder()
+    {
+        var largeFinished = new FolderProgressInfo(new RelativeFolderPath("large"), 50, 50, 5000, 5000, TimeSpan.Zero);
+        var smallStarted = new FolderProgressInfo(new RelativeFolderPath("small"), 0, 2, 0, 200, TimeSpan.FromSeconds(1));
+
+        _sut.RunWithProgress(report =>
+        {
+            report(new MergeProgressUpdate(50, 52, 5000, 5200, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(1),
+                largeFinished, new RelativeFilePath(@"large\50.txt"), 50, 0, 0, 0));
+            report(new MergeProgressUpdate(50, 52, 5000, 5200, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(1),
+                smallStarted, new RelativeFilePath(@"small\1.txt"), 50, 0, 0, 0));
+        });
+
+        _console.Output.Should().Contain("0 / 2 Dateien");
+        _console.Output.Should().Contain("small");
+    }
+
+    [Fact]
+    public void RunWithProgress_WhenPathsContainMarkupBracketsAndExceedWidth_EscapesAndEllipsizesCleanly()
+    {
+        var longBracketFolder = @"SehrLangerUebergeordneterOrdner\Unterprojekt\Fotos [2025]";
+        var longBracketFile = new RelativeFilePath($@"{longBracketFolder}\konzert_aufnahme_live_mix_2025 [remastered].flac");
+        var folder = new FolderProgressInfo(new RelativeFolderPath(longBracketFolder), 1, 1, 1024, 1024, TimeSpan.Zero);
+        var update = new MergeProgressUpdate(
+            1, 1, 1024, 1024, TimeSpan.FromSeconds(1), TimeSpan.Zero,
+            folder, longBracketFile, 1, 0, 0, 0);
+
+        var act = () => _sut.RunWithProgress(report => report(update));
+
+        act.Should().NotThrow();
+        _console.Output.Should().Contain("…");
+        _console.Output.Should().Contain("[2025]");
+        _console.Output.Should().Contain(".flac");
+    }
+
+    [Fact]
+    public void RunWithProgress_WhenPathsContainSingleSegmentOverlengthExtensionlessOrEmojiSurrogates_PreservesValidUtf16()
+    {
+        var singleSegmentFolder = new RelativeFolderPath("Fotos_🏝️🏝️🏝️🏝️🏝️🏝️🏝️🏝️🏝️🏝️");
+        var emojiFile = new RelativeFilePath(@"Fotos_🏝️🏝️🏝️🏝️🏝️🏝️🏝️🏝️🏝️🏝️\aufnahme_live_mix_2025_🎵🎵🎵🎵🎵_remastered.flac");
+        var extensionlessFile = new RelativeFilePath(@"Fotos_🏝️🏝️🏝️🏝️🏝️🏝️🏝️🏝️🏝️🏝️\dateiname_ohne_jegliche_dateiendung_der_deutlich_laenger_als_36_zeichen_ist");
+
+        _sut.RunWithProgress(report =>
+        {
+            report(new MergeProgressUpdate(1, 2, 100, 200, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1),
+                new FolderProgressInfo(singleSegmentFolder, 1, 2, 100, 200, TimeSpan.FromSeconds(1)),
+                emojiFile, 1, 0, 0, 0));
+            report(new MergeProgressUpdate(2, 2, 200, 200, TimeSpan.FromSeconds(2), TimeSpan.Zero,
+                new FolderProgressInfo(singleSegmentFolder, 2, 2, 200, 200, TimeSpan.Zero),
+                extensionlessFile, 2, 0, 0, 0));
+        });
+
+        HasUnpairedSurrogate(_console.Output).Should().BeFalse();
+        _console.Output.Should().Contain(".flac");
+        _console.Output.Should().Contain("…");
+    }
+
+    [Fact]
+    public void RunWithProgress_WhenPathsContainAnsiControlCharsOrBidiOverrides_SanitizesUnsafeCharacters()
+    {
+        var unsafeFolder = new RelativeFolderPath("Ordner\x1b[31m\r\n");
+        var unsafeFile = new RelativeFilePath("bericht_\u202Efdp.exe");
+        var folder = new FolderProgressInfo(unsafeFolder, 1, 1, 100, 100, TimeSpan.Zero);
+        var update = new MergeProgressUpdate(
+            1, 1, 100, 100, TimeSpan.FromSeconds(1), TimeSpan.Zero,
+            folder, unsafeFile, 1, 0, 0, 0);
+
+        _sut.RunWithProgress(report => report(update));
+
+        _console.Output.Should().NotContain("\x1b");
+        _console.Output.Should().NotContain("\u202E");
+        _console.Output.Should().Contain("\uFFFD");
+    }
+
+    [Fact]
+    public void RunWithProgress_WhenNoUpdatesEmitted_CompletesWithoutThrowing()
+    {
+        var act = () => _sut.RunWithProgress(_ => { });
+
+        act.Should().NotThrow();
+    }
+
+    [Fact]
+    public void RunWithProgress_WhenWarningLoggedInsideProgress_DoesNotThrowReentrancyOrLockingError()
+    {
+        var folder = new FolderProgressInfo(RelativeFolderPath.Root, 1, 1, 100, 100, TimeSpan.Zero);
+        var update = new MergeProgressUpdate(
+            1, 1, 100, 100, TimeSpan.FromSeconds(1), TimeSpan.Zero,
+            folder, new RelativeFilePath("locked.txt"), 0, 0, 0, 1);
+
+        var act = () => _sut.RunWithProgress(report =>
+        {
+            _sut.ShowWarning("Fehler bei Datei 'locked.txt': Locked");
+            report(update);
+        });
+
+        act.Should().NotThrow();
+        _console.Output.Should().Contain("Fehler bei Datei 'locked.txt': Locked");
+    }
+
+    private static bool HasUnpairedSurrogate(string text)
+    {
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (char.IsHighSurrogate(text[i]))
+            {
+                if (i + 1 >= text.Length || !char.IsLowSurrogate(text[i + 1]))
+                {
+                    return true;
+                }
+
+                i++;
+                continue;
+            }
+
+            if (char.IsLowSurrogate(text[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     #endregion
@@ -212,6 +441,18 @@ public class SpectreConsoleUserInterfaceTests
         result.Should().Be("fallback.pdf");
     }
 
+    [Fact]
+    public void PromptForNewFileName_WhenDefaultFileNameContainsBrackets_RendersSafelyWithoutThrowing()
+    {
+        _console.Input.PushTextWithEnter("");
+
+        var result = _sut.PromptForNewFileName("Foto [2025].jpg", "Neuer Name:");
+
+        result.Should().Be("Foto [2025].jpg");
+        _console.Output.Should().Contain("Foto [2025].jpg");
+        _console.Output.Should().NotContain("[[2025]]");
+    }
+
     #endregion
 
     #region PromptForCustomTargetFilePath Tests
@@ -240,6 +481,19 @@ public class SpectreConsoleUserInterfaceTests
 
         // Assert
         result.Should().Be(@"C:\Target\default.txt");
+    }
+
+    [Fact]
+    public void PromptForCustomTargetFilePath_WhenDefaultPathContainsBrackets_RendersSafelyWithoutThrowing()
+    {
+        const string defaultPath = @"C:\Target\Fotos [2025]\bild [1].jpg";
+        _console.Input.PushTextWithEnter("");
+
+        var result = _sut.PromptForCustomTargetFilePath(defaultPath);
+
+        result.Should().Be(defaultPath);
+        _console.Output.Should().Contain(defaultPath);
+        _console.Output.Should().NotContain("[[2025]]");
     }
 
     #endregion
@@ -534,7 +788,7 @@ public class SpectreConsoleUserInterfaceTests
     public void RunWithProgress_WhenWorkNull_ThrowsArgumentNullException()
     {
         // Act
-        var act = () => _sut.RunWithProgress(10, null!);
+        var act = () => _sut.RunWithProgress(null!);
 
         // Assert
         act.Should().Throw<ArgumentNullException>();

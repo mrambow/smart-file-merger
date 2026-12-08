@@ -1,6 +1,7 @@
 namespace SmartFileMerger.Infrastructure;
 
 using System.IO;
+using System.IO.Enumeration;
 using SmartFileMerger.Domain.Interfaces;
 using SmartFileMerger.Domain.Models;
 
@@ -28,13 +29,13 @@ public sealed class WindowsFileSystemService : IFileSystemService
         Directory.CreateDirectory(path);
     }
 
-    public IReadOnlyList<RelativeFilePath> GetAllRelativeFilePaths(DirectoryRoot root)
+    public IReadOnlyList<ScannedFile> ScanFiles(DirectoryRoot root)
     {
         ArgumentNullException.ThrowIfNull(root);
 
         if (!Directory.Exists(root.FullPath))
         {
-            return Array.Empty<RelativeFilePath>();
+            return Array.Empty<ScannedFile>();
         }
 
         var enumerationOptions = new EnumerationOptions
@@ -43,9 +44,18 @@ public sealed class WindowsFileSystemService : IFileSystemService
             IgnoreInaccessible = true
         };
 
-        return Directory.EnumerateFiles(root.FullPath, "*", enumerationOptions)
-            .Select(filePath => new RelativeFilePath(Path.GetRelativePath(root.FullPath, filePath)))
-            .ToList();
+        var enumerable = new FileSystemEnumerable<ScannedFile>(
+            root.FullPath,
+            (ref FileSystemEntry entry) => CreateScannedFile(root.FullPath, ref entry),
+            enumerationOptions)
+        {
+            ShouldIncludePredicate = static (ref FileSystemEntry entry) =>
+                !entry.IsDirectory && IsNotSymbolicLinkOrJunction(ref entry),
+            ShouldRecursePredicate = static (ref FileSystemEntry entry) =>
+                IsNotSymbolicLinkOrJunction(ref entry)
+        };
+
+        return enumerable.ToList();
     }
 
     public FileMetadata GetMetadata(string fullPath)
@@ -121,6 +131,29 @@ public sealed class WindowsFileSystemService : IFileSystemService
         CleanEmptyDirectoriesRecursively(root.FullPath, root.FullPath);
     }
 
+    private static ScannedFile CreateScannedFile(string rootFullPath, ref FileSystemEntry entry)
+    {
+        var relativePath = new RelativeFilePath(Path.GetRelativePath(rootFullPath, entry.ToFullPath()));
+        return new ScannedFile(relativePath, Math.Max(0L, entry.Length));
+    }
+
+    private static bool IsNotSymbolicLinkOrJunction(ref FileSystemEntry entry)
+    {
+        if ((entry.Attributes & FileAttributes.ReparsePoint) == 0)
+        {
+            return true;
+        }
+
+        try
+        {
+            return entry.ToFileSystemInfo().LinkTarget is null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     private static void StripRestrictingAttributes(string filePath)
     {
         var attributes = File.GetAttributes(filePath);
@@ -168,10 +201,20 @@ public sealed class WindowsFileSystemService : IFileSystemService
 
     private static void DeleteEmptySubdirectories(string currentDir, string rootDir)
     {
-        foreach (var subDir in Directory.EnumerateDirectories(currentDir))
+        foreach (var subDir in new DirectoryInfo(currentDir).EnumerateDirectories())
         {
-            CleanEmptyDirectoriesRecursively(subDir, rootDir);
+            CleanSubdirectoryIfNotLink(subDir, rootDir);
         }
+    }
+
+    private static void CleanSubdirectoryIfNotLink(DirectoryInfo subDir, string rootDir)
+    {
+        if (subDir.LinkTarget is not null)
+        {
+            return;
+        }
+
+        CleanEmptyDirectoriesRecursively(subDir.FullName, rootDir);
     }
 
     private static void TryDeleteDirectoryIfEmpty(string currentDir, string rootDir)

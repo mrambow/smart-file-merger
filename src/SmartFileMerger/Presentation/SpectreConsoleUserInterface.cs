@@ -17,6 +17,7 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
     private const string ModeSimulation = "Simulation (--dry-run, keine Änderungen)";
     private const double TimestampIdenticalToleranceSeconds = 2.0;
     private const string WingetUpgradeCommand = "winget upgrade Circularis.SmartFileMerger";
+    private const char ReplacementChar = '\uFFFD';
 
     private readonly IAnsiConsole _console;
     private readonly IFileSystemService _fileSystemService;
@@ -40,9 +41,16 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
         ArgumentException.ThrowIfNullOrWhiteSpace(latestVersion);
         ArgumentException.ThrowIfNullOrWhiteSpace(releaseUrl);
 
-        var content = $"[yellow]Eine neuere Version ({Markup.Escape(latestVersion)}) ist verfügbar![/]\n" +
+        var escapedVersion = EscapeForMarkup(latestVersion);
+        var escapedUrl = EscapeForMarkup(releaseUrl);
+        var downloadText = Uri.TryCreate(releaseUrl, UriKind.Absolute, out var parsedUri) &&
+                           parsedUri.Scheme == Uri.UriSchemeHttps
+            ? $"[link={escapedUrl}]{escapedUrl}[/]"
+            : escapedUrl;
+
+        var content = $"[yellow]Eine neuere Version ({escapedVersion}) ist verfügbar![/]\n" +
                       $"Aktualisieren mit: [cyan]{WingetUpgradeCommand}[/]\n" +
-                      $"oder Download unter: [link={Markup.Escape(releaseUrl)}]{Markup.Escape(releaseUrl)}[/]";
+                      $"oder Download unter: {downloadText}";
 
         var panel = new Panel(content)
         {
@@ -73,8 +81,8 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
             .AddColumn("[bold]Parameter[/]")
             .AddColumn("[bold]Wert[/]");
 
-        table.AddRow("Quelle", $"[cyan]{Markup.Escape(source.FullPath)}[/]");
-        table.AddRow("Ziel", $"[cyan]{Markup.Escape(target.FullPath)}[/]");
+        table.AddRow("Quelle", $"[cyan]{EscapeForMarkup(source.FullPath)}[/]");
+        table.AddRow("Ziel", $"[cyan]{EscapeForMarkup(target.FullPath)}[/]");
         table.AddRow("Modus", isDryRun ? "[yellow]Simulation (Dry-Run)[/]" : "[green]Normal[/]");
 
         _console.Write(table);
@@ -82,37 +90,20 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
         return _console.Confirm("Möchtest du den Vorgang jetzt starten?", defaultValue: false);
     }
 
-    public void RunWithProgress(int totalFiles, Action<Action<string, int>> work)
+    public void RunWithStatus(string statusMessage, Action work)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(statusMessage);
         ArgumentNullException.ThrowIfNull(work);
 
-        _console.Progress()
-            .Columns(
-                new TaskDescriptionColumn(),
-                new ProgressBarColumn(),
-                new PercentageColumn(),
-                new RemainingTimeColumn(),
-                new SpinnerColumn())
-            .Start(ctx => ExecuteWithProgress(ctx, totalFiles, work));
+        _console.Status()
+            .Spinner(Spinner.Known.Dots)
+            .Start(EscapeForMarkup(statusMessage), _ => work());
     }
 
-    private static void ExecuteWithProgress(
-        ProgressContext ctx,
-        int totalFiles,
-        Action<Action<string, int>> work)
+    public void RunWithProgress(Action<Action<MergeProgressUpdate>> work)
     {
-        var progressTask = ctx.AddTask("[green]Verarbeite Dateien[/]", maxValue: Math.Max(1, totalFiles));
-        work((description, increment) => UpdateProgressTask(progressTask, description, increment));
-    }
-
-    private static void UpdateProgressTask(ProgressTask progressTask, string description, int increment)
-    {
-        if (!string.IsNullOrWhiteSpace(description))
-        {
-            progressTask.Description = $"[green]Verarbeite:[/] {Markup.Escape(description)}";
-        }
-
-        progressTask.Increment(increment);
+        ArgumentNullException.ThrowIfNull(work);
+        MergeProgressRenderer.Run(_console, work);
     }
 
     public IConflictResolutionStrategy PromptForConflictResolution(
@@ -125,7 +116,7 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
         ArgumentNullException.ThrowIfNull(availableStrategies);
 
         var diffTable = BuildConflictDiffTable(conflict);
-        var panelHeader = $"[yellow]Konflikt {currentIndex} von {totalConflicts}:[/] [bold]{Markup.Escape(conflict.RelativePath.Value)}[/]";
+        var panelHeader = $"[yellow]Konflikt {currentIndex} von {totalConflicts}:[/] [bold]{EscapeForMarkup(conflict.RelativePath.Value)}[/]";
 
         var panel = new Panel(diffTable)
         {
@@ -148,8 +139,11 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
         ArgumentException.ThrowIfNullOrWhiteSpace(defaultFileName);
 
         var message = string.IsNullOrWhiteSpace(promptMessage) ? "Neuer Dateiname:" : promptMessage;
-        var prompt = new TextPrompt<string>(Markup.Escape(message))
+        var promptTitle = $"{EscapeForMarkup(message)} [grey]({EscapeForMarkup(defaultFileName)})[/]";
+        var prompt = new TextPrompt<string>(promptTitle)
             .DefaultValue(defaultFileName)
+            .HideDefaultValue()
+            .WithConverter(SanitizeTerminalText)
             .AllowEmpty();
 
         var result = _console.Prompt(prompt);
@@ -160,8 +154,11 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(defaultFullPath);
 
-        var prompt = new TextPrompt<string>("Neuer Zielpfad:")
+        var promptTitle = $"Neuer Zielpfad: [grey]({EscapeForMarkup(defaultFullPath)})[/]";
+        var prompt = new TextPrompt<string>(promptTitle)
             .DefaultValue(defaultFullPath)
+            .HideDefaultValue()
+            .WithConverter(SanitizeTerminalText)
             .AllowEmpty();
 
         var result = _console.Prompt(prompt);
@@ -170,17 +167,17 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
 
     public void ShowInfo(string message)
     {
-        _console.MarkupLine($"[blue][[INFO]][/] {Markup.Escape(message ?? string.Empty)}");
+        _console.MarkupLine($"[blue][[INFO]][/] {EscapeForMarkup(message)}");
     }
 
     public void ShowWarning(string message)
     {
-        _console.MarkupLine($"[yellow][[WARN]][/] {Markup.Escape(message ?? string.Empty)}");
+        _console.MarkupLine($"[yellow][[WARN]][/] {EscapeForMarkup(message)}");
     }
 
     public void ShowError(string message)
     {
-        _console.MarkupLine($"[red][[ERROR]][/] {Markup.Escape(message ?? string.Empty)}");
+        _console.MarkupLine($"[red][[ERROR]][/] {EscapeForMarkup(message)}");
     }
 
     public void DisplayMergeSummary(MergeSummary summary)
@@ -241,7 +238,7 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
         }
         catch (Exception ex)
         {
-            return ValidationResult.Error($"[red]{Markup.Escape(ex.Message)}[/]");
+            return ValidationResult.Error($"[red]{EscapeForMarkup(ex.Message)}[/]");
         }
 
         return ValidationResult.Success();
@@ -294,7 +291,7 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
         }
         catch (Exception ex)
         {
-            return ValidationResult.Error($"[red]{Markup.Escape(ex.Message)}[/]");
+            return ValidationResult.Error($"[red]{EscapeForMarkup(ex.Message)}[/]");
         }
 
         return ValidationResult.Success();
@@ -308,7 +305,7 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
         }
 
         var confirmed = _console.Confirm(
-            $"Zielverzeichnis '[cyan]{Markup.Escape(target.FullPath)}[/]' existiert nicht. Soll es erstellt werden?",
+            $"Zielverzeichnis '[cyan]{EscapeForMarkup(target.FullPath)}[/]' existiert nicht. Soll es erstellt werden?",
             defaultValue: true);
 
         if (confirmed)
@@ -416,7 +413,54 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
         table.AddRow("Änderungsdatum", sourceCol, targetCol, diffCol);
     }
 
-    private static string FormatBytes(long bytes)
+    internal static string SanitizeTerminalText(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        var firstUnsafeIndex = FindFirstUnsafeCharIndex(text);
+        if (firstUnsafeIndex < 0)
+        {
+            return text;
+        }
+
+        var buffer = text.ToCharArray();
+        for (var i = firstUnsafeIndex; i < buffer.Length; i++)
+        {
+            if (IsUnsafeTerminalChar(buffer[i]))
+            {
+                buffer[i] = ReplacementChar;
+            }
+        }
+
+        return new string(buffer);
+    }
+
+    internal static string EscapeForMarkup(string? text) =>
+        Markup.Escape(SanitizeTerminalText(text));
+
+    private static int FindFirstUnsafeCharIndex(string text)
+    {
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (IsUnsafeTerminalChar(text[i]))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool IsUnsafeTerminalChar(char c) =>
+        char.IsControl(c) ||
+        c is '\u200E' or '\u200F' ||
+        (c >= '\u202A' && c <= '\u202E') ||
+        (c >= '\u2066' && c <= '\u2069');
+
+    internal static string FormatBytes(long bytes)
     {
         string[] suffixes = ["B", "KB", "MB", "GB", "TB"];
         if (bytes == 0)
