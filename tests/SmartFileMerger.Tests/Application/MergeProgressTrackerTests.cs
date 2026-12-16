@@ -50,6 +50,22 @@ public sealed class MergeProgressTrackerTests
     }
 
     [Fact]
+    public void GroupByFolder_WhenFolderNamesContainApostrophesOrDotDotSuffix_PreservesDistinctFoldersWithoutThrowing()
+    {
+        var files = new[]
+        {
+            new ScannedFile(new RelativeFilePath(@"docs\..'\a.txt"), 10),
+            new ScannedFile(new RelativeFilePath(@"base'\b.txt"), 20),
+            new ScannedFile(new RelativeFilePath(@"base\c.txt"), 30)
+        };
+
+        var batches = MergeProgressTracker.GroupByFolder(files);
+
+        batches.Should().HaveCount(3);
+        batches.Select(b => b.Folder.Value).Should().Equal("base", "base'", @"docs\..'");
+    }
+
+    [Fact]
     public void BeginAndCompleteFile_AcrossMultipleFolders_TracksOverallAndPerFolderCountersMonotonically()
     {
         var rootFile1 = new ScannedFile(new RelativeFilePath("a.txt"), 100);

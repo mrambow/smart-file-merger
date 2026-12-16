@@ -43,14 +43,9 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
 
         var escapedVersion = EscapeForMarkup(latestVersion);
         var escapedUrl = EscapeForMarkup(releaseUrl);
-        var downloadText = Uri.TryCreate(releaseUrl, UriKind.Absolute, out var parsedUri) &&
-                           parsedUri.Scheme == Uri.UriSchemeHttps
-            ? $"[link={escapedUrl}]{escapedUrl}[/]"
-            : escapedUrl;
-
         var content = $"[yellow]Eine neuere Version ({escapedVersion}) ist verfügbar![/]\n" +
                       $"Aktualisieren mit: [cyan]{WingetUpgradeCommand}[/]\n" +
-                      $"oder Download unter: {downloadText}";
+                      $"oder Download unter: [link={escapedUrl}]{escapedUrl}[/]";
 
         var panel = new Panel(content)
         {

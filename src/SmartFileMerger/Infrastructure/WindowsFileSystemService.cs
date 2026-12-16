@@ -144,14 +144,7 @@ public sealed class WindowsFileSystemService : IFileSystemService
             return true;
         }
 
-        try
-        {
-            return entry.ToFileSystemInfo().LinkTarget is null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
+        return HasConfirmedNoLinkTarget(entry.ToFullPath(), entry.IsDirectory);
     }
 
     private static void StripRestrictingAttributes(string filePath)
@@ -209,12 +202,48 @@ public sealed class WindowsFileSystemService : IFileSystemService
 
     private static void CleanSubdirectoryIfNotLink(DirectoryInfo subDir, string rootDir)
     {
-        if (subDir.LinkTarget is not null)
+        if (!IsRegularDirectory(subDir))
         {
             return;
         }
 
         CleanEmptyDirectoriesRecursively(subDir.FullName, rootDir);
+    }
+
+    private static bool IsRegularDirectory(DirectoryInfo subDir)
+    {
+        FileAttributes attributes;
+        try
+        {
+            attributes = subDir.Attributes;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        if ((attributes & FileAttributes.ReparsePoint) == 0)
+        {
+            return true;
+        }
+
+        return HasConfirmedNoLinkTarget(subDir.FullName, isDirectory: true);
+    }
+
+    private static bool HasConfirmedNoLinkTarget(string fullPath, bool isDirectory)
+    {
+        try
+        {
+            FileSystemInfo? target = isDirectory
+                ? Directory.ResolveLinkTarget(fullPath, returnFinalTarget: false)
+                : File.ResolveLinkTarget(fullPath, returnFinalTarget: false);
+
+            return target is null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static void TryDeleteDirectoryIfEmpty(string currentDir, string rootDir)

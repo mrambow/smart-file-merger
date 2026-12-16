@@ -6,14 +6,10 @@ using Xunit;
 
 public sealed class ProgressModelsTests
 {
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("\"\"")]
-    [InlineData("''")]
-    public void RelativeFolderPath_WhenBlankOrQuotes_NormalizesToRoot(string input)
+    [Fact]
+    public void RelativeFolderPath_WhenEmpty_NormalizesToRoot()
     {
-        var folder = new RelativeFolderPath(input);
+        var folder = new RelativeFolderPath(string.Empty);
 
         folder.IsRoot.Should().BeTrue();
         folder.Value.Should().BeEmpty();
@@ -21,16 +17,28 @@ public sealed class ProgressModelsTests
     }
 
     [Theory]
-    [InlineData("\"Docs/2025/\"", @"Docs\2025")]
-    [InlineData("'sub\\nested\\'", @"sub\nested")]
+    [InlineData("Docs/2025/", @"Docs\2025")]
+    [InlineData(@"sub\nested\", @"sub\nested")]
     [InlineData(@"a/b//c\", @"a\b\c")]
-    public void RelativeFolderPath_WhenNestedWithSlashesOrQuotes_NormalizesSeparators(string input, string expected)
+    [InlineData(@"docs\..'", @"docs\..'")]
+    [InlineData("base'", "base'")]
+    [InlineData("sub ", "sub ")]
+    public void RelativeFolderPath_WhenNestedWithSlashes_NormalizesSeparatorsAndPreservesValidCharacters(string input, string expected)
     {
         var folder = new RelativeFolderPath(input);
 
         folder.IsRoot.Should().BeFalse();
         folder.Value.Should().Be(expected);
         folder.ToString().Should().Be(expected);
+    }
+
+    [Fact]
+    public void RelativeFolderPath_WhenTrailingApostropheDiffers_DoesNotMergeFolders()
+    {
+        var withApostrophe = new RelativeFolderPath("base'");
+        var plain = new RelativeFolderPath("base");
+
+        withApostrophe.Should().NotBe(plain);
     }
 
     [Fact]
@@ -53,6 +61,8 @@ public sealed class ProgressModelsTests
 
     [Theory]
     [InlineData(@"C:\Docs")]
+    [InlineData("C:Docs")]
+    [InlineData(@"  C:\Docs")]
     [InlineData(@"\Docs")]
     [InlineData("/Docs")]
     [InlineData(@"\\nas\share")]

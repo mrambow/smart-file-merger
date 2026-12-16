@@ -73,15 +73,6 @@ public class SpectreConsoleUserInterfaceTests
         act.Should().Throw<ArgumentException>();
     }
 
-    [Fact]
-    public void ShowUpdateNotice_WhenReleaseUrlNotHttps_RendersEscapedTextWithoutLinkMarkup()
-    {
-        _sut.ShowUpdateNotice("2.1.0", "http://example.com/release");
-
-        _console.Output.Should().Contain("2.1.0");
-        _console.Output.Should().Contain("http://example.com/release");
-    }
-
     #endregion
 
     #region ShowInfo / ShowWarning / ShowError Tests
@@ -300,8 +291,21 @@ public class SpectreConsoleUserInterfaceTests
                 smallStarted, new RelativeFilePath(@"small\1.txt"), 50, 0, 0, 0));
         });
 
-        _console.Output.Should().Contain("0 / 2 Dateien");
-        _console.Output.Should().Contain("small");
+        var lines = _console.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var smallFolderLines = lines.Where(line => line.Contains("Ordner: small")).ToList();
+        var overallLines = lines.Where(line => line.Contains("Gesamt")).ToList();
+
+        smallFolderLines.Should().NotBeEmpty();
+        smallFolderLines.Should().AllSatisfy(line =>
+        {
+            line.Should().Contain("0%");
+            line.Should().Contain("0 / 2 Dateien");
+            line.Should().NotContain("100%");
+        });
+
+        overallLines.Should().NotBeEmpty();
+        overallLines[^1].Should().Contain("96%");
+        overallLines[^1].Should().Contain("50 / 52 Dateien");
     }
 
     [Fact]

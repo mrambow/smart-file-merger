@@ -175,6 +175,53 @@ public sealed class WindowsFileSystemServiceIntegrationTests : IDisposable
     }
 
     [Fact]
+    public void ScanFiles_AndRemoveEmptyDirectories_DoNotFollowOrDeleteBrokenDirectoryJunctions()
+    {
+        var vanishedTargetDir = Path.Combine(Path.GetTempPath(), "SmartFileMergerBrokenTarget_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(vanishedTargetDir);
+
+        var brokenJunctionPath = Path.Combine(_testDirectory, "broken_junction");
+        var normalFile = Path.Combine(_testDirectory, "keep.txt");
+        File.WriteAllText(normalFile, "ok");
+
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c mklink /J \"{brokenJunctionPath}\" \"{vanishedTargetDir}\"",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            process!.WaitForExit();
+            process.ExitCode.Should().Be(0);
+
+            Directory.Delete(vanishedTargetDir, recursive: false);
+
+            var root = new DirectoryRoot(_testDirectory);
+            var scanned = _sut.ScanFiles(root);
+            _sut.RemoveEmptyDirectories(root);
+
+            scanned.Should().ContainSingle(f => f.RelativePath.Value == "keep.txt");
+            Directory.Exists(brokenJunctionPath).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(brokenJunctionPath))
+            {
+                Directory.Delete(brokenJunctionPath, recursive: false);
+            }
+
+            if (Directory.Exists(vanishedTargetDir))
+            {
+                Directory.Delete(vanishedTargetDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public void GetMetadata_WhenFileExists_ReturnsAccurateMetadata()
     {
         var filePath = Path.Combine(_testDirectory, "meta_test.txt");

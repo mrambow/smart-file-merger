@@ -21,19 +21,18 @@ public sealed record RelativeFolderPath : IComparable<RelativeFolderPath>
     {
         ArgumentNullException.ThrowIfNull(relativeFolderPath);
 
-        var cleaned = relativeFolderPath.Trim().Trim('"', '\'').Trim();
-        if (cleaned.Length == 0)
+        if (relativeFolderPath.Length == 0)
         {
             Value = string.Empty;
             return;
         }
 
-        if (IsRootedPath(cleaned))
+        if (IsRootedPath(relativeFolderPath))
         {
             throw new ArgumentException("Ordnerpfad muss relativ sein.", nameof(relativeFolderPath));
         }
 
-        var segments = cleaned.Split([PrimarySeparator, AlternateSeparator], StringSplitOptions.RemoveEmptyEntries);
+        var segments = relativeFolderPath.Split([PrimarySeparator, AlternateSeparator], StringSplitOptions.RemoveEmptyEntries);
         if (segments.Any(segment => segment.Trim() == TraversalSegment))
         {
             throw new ArgumentException("Path traversal ('..') is not permitted.", nameof(relativeFolderPath));
@@ -55,5 +54,5 @@ public sealed record RelativeFolderPath : IComparable<RelativeFolderPath>
 
     private static bool IsRootedPath(string path) =>
         path[0] is PrimarySeparator or AlternateSeparator ||
-        (path.Length >= 2 && char.IsAsciiLetter(path[0]) && path[1] == VolumeSeparator);
+        path.Contains(VolumeSeparator);
 }
