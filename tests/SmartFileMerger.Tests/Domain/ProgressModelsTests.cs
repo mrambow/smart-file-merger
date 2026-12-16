@@ -22,6 +22,10 @@ public sealed class ProgressModelsTests
     [InlineData(@"a/b//c\", @"a\b\c")]
     [InlineData(@"docs\..'", @"docs\..'")]
     [InlineData("base'", "base'")]
+    [InlineData("'base", "'base")]
+    [InlineData(" base", " base")]
+    [InlineData("'..", "'..")]
+    [InlineData(" ..", " ..")]
     [InlineData("sub ", "sub ")]
     public void RelativeFolderPath_WhenNestedWithSlashes_NormalizesSeparatorsAndPreservesValidCharacters(string input, string expected)
     {
@@ -33,12 +37,16 @@ public sealed class ProgressModelsTests
     }
 
     [Fact]
-    public void RelativeFolderPath_WhenTrailingApostropheDiffers_DoesNotMergeFolders()
+    public void RelativeFolderPath_WhenApostrophesOrEdgeSpacesDiffer_DoesNotMergeFolders()
     {
-        var withApostrophe = new RelativeFolderPath("base'");
+        var leadingApostrophe = new RelativeFolderPath("'base");
+        var leadingSpace = new RelativeFolderPath(" base");
+        var trailingApostrophe = new RelativeFolderPath("base'");
+        var trailingSpace = new RelativeFolderPath("base ");
         var plain = new RelativeFolderPath("base");
 
-        withApostrophe.Should().NotBe(plain);
+        RelativeFolderPath[] distinct = [leadingApostrophe, leadingSpace, trailingApostrophe, trailingSpace, plain];
+        distinct.Distinct().Should().HaveCount(5);
     }
 
     [Fact]
@@ -67,6 +75,7 @@ public sealed class ProgressModelsTests
     [InlineData("/Docs")]
     [InlineData(@"\\nas\share")]
     [InlineData("..")]
+    [InlineData(".. ")]
     [InlineData(@"a\..\b")]
     [InlineData("../escape")]
     public void RelativeFolderPath_WhenRootedOrTraversal_ThrowsArgumentException(string invalidPath)

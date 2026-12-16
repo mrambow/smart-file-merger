@@ -50,19 +50,36 @@ public sealed class MergeProgressTrackerTests
     }
 
     [Fact]
-    public void GroupByFolder_WhenFolderNamesContainApostrophesOrDotDotSuffix_PreservesDistinctFoldersWithoutThrowing()
+    public void GroupByFolder_WhenFolderNamesContainLeadingOrTrailingApostrophesSpacesOrDotDotSuffix_PreservesDistinctFolders()
     {
         var files = new[]
         {
-            new ScannedFile(new RelativeFilePath(@"docs\..'\a.txt"), 10),
-            new ScannedFile(new RelativeFilePath(@"base'\b.txt"), 20),
-            new ScannedFile(new RelativeFilePath(@"base\c.txt"), 30)
+            new ScannedFile(RelativeFilePath.FromScannedPath(@"docs\..'\g.txt"), 10),
+            new ScannedFile(RelativeFilePath.FromScannedPath(@" ..\f.txt"), 15),
+            new ScannedFile(RelativeFilePath.FromScannedPath(@"'..\e.txt"), 20),
+            new ScannedFile(RelativeFilePath.FromScannedPath(@"base'\c.txt"), 25),
+            new ScannedFile(RelativeFilePath.FromScannedPath(@" base\b.txt"), 30),
+            new ScannedFile(RelativeFilePath.FromScannedPath(@"'base\a.txt"), 35),
+            new ScannedFile(RelativeFilePath.FromScannedPath(@"base\d.txt"), 40)
         };
 
         var batches = MergeProgressTracker.GroupByFolder(files);
 
-        batches.Should().HaveCount(3);
-        batches.Select(b => b.Folder.Value).Should().Equal("base", "base'", @"docs\..'");
+        var expectedOrder = new[]
+        {
+            " ..",
+            " base",
+            "'..",
+            "'base",
+            "base",
+            "base'",
+            @"docs\..'"
+        }
+        .OrderBy(static name => new RelativeFolderPath(name))
+        .ToArray();
+
+        batches.Should().HaveCount(7);
+        batches.Select(b => b.Folder.Value).Should().Equal(expectedOrder);
     }
 
     [Fact]

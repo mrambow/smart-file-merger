@@ -133,7 +133,7 @@ public sealed class WindowsFileSystemService : IFileSystemService
 
     private static ScannedFile CreateScannedFile(string rootFullPath, ref FileSystemEntry entry)
     {
-        var relativePath = new RelativeFilePath(Path.GetRelativePath(rootFullPath, entry.ToFullPath()));
+        var relativePath = RelativeFilePath.FromScannedPath(Path.GetRelativePath(rootFullPath, entry.ToFullPath()));
         return new ScannedFile(relativePath, Math.Max(0L, entry.Length));
     }
 

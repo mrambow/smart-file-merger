@@ -112,4 +112,55 @@ public sealed class RelativeFilePathTests
         relativePath.Folder.Should().Be(new RelativeFolderPath(@"sub\nested"));
         relativePath.Folder.IsRoot.Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData(@"'base\a.txt", @"'base\a.txt", "'base", "'base", "a.txt", "a", ".txt")]
+    [InlineData(@" base\a.txt", @" base\a.txt", " base", " base", "a.txt", "a", ".txt")]
+    [InlineData(@" \a.txt", @" \a.txt", " ", " ", "a.txt", "a", ".txt")]
+    [InlineData(@"'..\a.txt", @"'..\a.txt", "'..", "'..", "a.txt", "a", ".txt")]
+    [InlineData(@" ..\a.txt", @" ..\a.txt", " ..", " ..", "a.txt", "a", ".txt")]
+    [InlineData(@"docs\..'\a.txt", @"docs\..'\a.txt", @"docs\..'", @"docs\..'", "a.txt", "a", ".txt")]
+    [InlineData("'notes'.txt", "'notes'.txt", "", "", "'notes'.txt", "'notes'", ".txt")]
+    [InlineData(" notes.txt", " notes.txt", "", "", " notes.txt", " notes", ".txt")]
+    [InlineData(@"'base/a.txt", @"'base\a.txt", "'base", "'base", "a.txt", "a", ".txt")]
+    public void FromScannedPath_WhenPathContainsLeadingOrTrailingApostrophesOrSpaces_PreservesCharactersVerbatim(
+        string scannedPath,
+        string expectedValue,
+        string expectedDirectoryName,
+        string expectedFolderValue,
+        string expectedFileName,
+        string expectedFileNameWithoutExtension,
+        string expectedExtension)
+    {
+        var relativePath = RelativeFilePath.FromScannedPath(scannedPath);
+
+        relativePath.Value.Should().Be(expectedValue);
+        relativePath.DirectoryName.Should().Be(expectedDirectoryName);
+        relativePath.Folder.Value.Should().Be(expectedFolderValue);
+        relativePath.Folder.IsRoot.Should().Be(expectedFolderValue.Length == 0);
+        relativePath.FileName.Should().Be(expectedFileName);
+        relativePath.FileNameWithoutExtension.Should().Be(expectedFileNameWithoutExtension);
+        relativePath.Extension.Should().Be(expectedExtension);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(@"sub\   ")]
+    [InlineData(@"C:\file.txt")]
+    [InlineData(@"  C:\file.txt")]
+    [InlineData(@"\file.txt")]
+    [InlineData("/file.txt")]
+    [InlineData(@"sub\")]
+    [InlineData("sub/")]
+    [InlineData(@"..\file.txt")]
+    [InlineData(@"a\..\b.txt")]
+    [InlineData(@".. \file.txt")]
+    public void FromScannedPath_WhenNullEmptyRootedDirectoryOrTraversal_ThrowsArgumentException(string? invalidPath)
+    {
+        var act = () => RelativeFilePath.FromScannedPath(invalidPath!);
+
+        act.Should().Throw<ArgumentException>();
+    }
 }

@@ -33,7 +33,7 @@ public sealed record RelativeFolderPath : IComparable<RelativeFolderPath>
         }
 
         var segments = relativeFolderPath.Split([PrimarySeparator, AlternateSeparator], StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Any(segment => segment.Trim() == TraversalSegment))
+        if (segments.Any(static segment => segment.TrimEnd() == TraversalSegment))
         {
             throw new ArgumentException("Path traversal ('..') is not permitted.", nameof(relativeFolderPath));
         }

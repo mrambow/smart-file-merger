@@ -3,6 +3,7 @@ namespace SmartFileMerger.Tests.Infrastructure;
 using System.Diagnostics;
 using System.IO;
 using FluentAssertions;
+using SmartFileMerger.Application;
 using SmartFileMerger.Domain.Models;
 using SmartFileMerger.Infrastructure;
 using Xunit;
@@ -120,6 +121,42 @@ public sealed class WindowsFileSystemServiceIntegrationTests : IDisposable
         var results = _sut.ScanFiles(nonExistentRoot);
 
         results.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ScanFiles_WhenFoldersAndFilesHaveLeadingApostrophesOrLeadingSpaces_PreservesExactRelativePaths()
+    {
+        string[] relativeFilePaths =
+        [
+            Path.Combine("'base", "a.txt"),
+            Path.Combine(" base", "b.txt"),
+            Path.Combine("base", "c.txt"),
+            Path.Combine("base'", "d.txt"),
+            Path.Combine("docs", "..'", "e.txt"),
+            "'notes'.txt",
+            " leading.txt"
+        ];
+
+        foreach (var relativePath in relativeFilePaths)
+        {
+            var fullPath = Path.Combine(_testDirectory, relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+            File.WriteAllText(fullPath, relativePath);
+        }
+
+        var root = new DirectoryRoot(_testDirectory);
+        var scanned = _sut.ScanFiles(root);
+        var batches = MergeProgressTracker.GroupByFolder(scanned);
+
+        scanned.Should().HaveCount(relativeFilePaths.Length);
+        scanned.Select(f => f.RelativePath.Value).Should().BeEquivalentTo(relativeFilePaths);
+        batches.Select(b => b.Folder.Value).Should().BeEquivalentTo(
+            string.Empty,
+            "'base",
+            " base",
+            "base",
+            "base'",
+            Path.Combine("docs", "..'"));
     }
 
     [Fact]
