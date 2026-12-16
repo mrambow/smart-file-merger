@@ -33,9 +33,9 @@ public sealed class RenameSourceStrategy : IConflictResolutionStrategy
 
         var suggestedFileName = BuildSuggestedFileName(conflict);
         var chosenFileName = _ui.PromptForNewFileName(suggestedFileName, DefaultPromptMessage);
-        var finalFileName = string.IsNullOrWhiteSpace(chosenFileName) ? suggestedFileName : chosenFileName;
+        var targetFile = ResolveTargetFile(chosenFileName, suggestedFileName);
 
-        var newTargetPath = BuildNewTargetPath(conflict, targetRoot, finalFileName);
+        var newTargetPath = BuildNewTargetPath(conflict, targetRoot, targetFile);
         _fileSystem.MoveFile(conflict.SourceFile.FullPath, newTargetPath, overwrite: false);
     }
 
@@ -44,12 +44,20 @@ public sealed class RenameSourceStrategy : IConflictResolutionStrategy
         return $"{conflict.RelativePath.FileNameWithoutExtension}_from_source{conflict.RelativePath.Extension}";
     }
 
-    private static string BuildNewTargetPath(FileConflict conflict, DirectoryRoot targetRoot, string fileName)
+    private static RelativeFilePath ResolveTargetFile(string? chosenFileName, string suggestedFileName)
     {
-        var relativeNewPath = string.IsNullOrEmpty(conflict.RelativePath.DirectoryName)
-            ? new RelativeFilePath(fileName)
-            : new RelativeFilePath($"{conflict.RelativePath.DirectoryName}/{fileName}");
+        if (string.IsNullOrWhiteSpace(chosenFileName) ||
+            string.Equals(chosenFileName, suggestedFileName, StringComparison.Ordinal))
+        {
+            return RelativeFilePath.FromScannedPath(suggestedFileName);
+        }
 
+        return new RelativeFilePath(chosenFileName);
+    }
+
+    private static string BuildNewTargetPath(FileConflict conflict, DirectoryRoot targetRoot, RelativeFilePath targetFile)
+    {
+        var relativeNewPath = conflict.RelativePath.Folder.CombineWith(targetFile);
         return targetRoot.CombineWith(relativeNewPath);
     }
 }

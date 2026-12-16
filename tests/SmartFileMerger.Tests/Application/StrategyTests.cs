@@ -175,6 +175,32 @@ public sealed class StrategyTests
         _fileSystem.Received(1).MoveFile(conflict.SourceFile.FullPath, conflict.TargetFile.FullPath, overwrite: false);
     }
 
+    [Theory]
+    [InlineData(@"'base\a.txt", @"'base\a_backup_", ".txt")]
+    [InlineData(@" base\a.txt", @" base\a_backup_", ".txt")]
+    [InlineData(@"'base\'notes.bak'", @"'base\'notes_backup_", ".bak'")]
+    [InlineData(@" base\ notes.txt", @" base\ notes_backup_", ".txt")]
+    public void MoveOrRenameTargetStrategy_Execute_WhenFolderOrFileHasApostrophesOrLeadingSpaces_KeepsDefaultBackupInOriginalFolder(
+        string scannedRelativePath,
+        string expectedRelativePrefix,
+        string expectedSuffix)
+    {
+        var strategy = new MoveOrRenameTargetStrategy(_fileSystem, _ui);
+        var conflict = CreateScannedConflict(scannedRelativePath);
+        var capturedDefaultPath = string.Empty;
+
+        _ui.PromptForCustomTargetFilePath(Arg.Do<string>(p => capturedDefaultPath = p))
+            .Returns(string.Empty);
+
+        strategy.Execute(conflict, _sourceRoot, _targetRoot);
+
+        var expectedPrefix = $@"{_targetRoot.FullPath}\{expectedRelativePrefix}";
+        capturedDefaultPath.Should().StartWith(expectedPrefix);
+        capturedDefaultPath.Should().EndWith(expectedSuffix);
+        _fileSystem.Received(1).MoveFile(conflict.TargetFile.FullPath, capturedDefaultPath, overwrite: false);
+        _fileSystem.Received(1).MoveFile(conflict.SourceFile.FullPath, conflict.TargetFile.FullPath, overwrite: false);
+    }
+
     #endregion
 
     #region RenameSourceStrategy Tests
@@ -273,6 +299,44 @@ public sealed class StrategyTests
         _fileSystem.Received(1).MoveFile(conflict.SourceFile.FullPath, @"C:\Target\image_from_source.png", overwrite: false);
     }
 
+    [Theory]
+    [InlineData(@"'base\a.txt", @"C:\Target\'base\a_v2.txt")]
+    [InlineData(@" base\a.txt", @"C:\Target\ base\a_v2.txt")]
+    [InlineData(@"base'\a.txt", @"C:\Target\base'\a_v2.txt")]
+    [InlineData(@"docs\..'\a.txt", @"C:\Target\docs\..'\a_v2.txt")]
+    public void RenameSourceStrategy_Execute_WhenFolderHasLeadingApostropheOrSpace_MovesToOriginalFolder(
+        string scannedRelativePath,
+        string expectedTargetFullPath)
+    {
+        var strategy = new RenameSourceStrategy(_fileSystem, _ui);
+        var conflict = CreateScannedConflict(scannedRelativePath);
+
+        _ui.PromptForNewFileName(Arg.Any<string>(), Arg.Any<string>()).Returns("a_v2.txt");
+
+        strategy.Execute(conflict, _sourceRoot, _targetRoot);
+
+        _fileSystem.Received(1).MoveFile(conflict.SourceFile.FullPath, expectedTargetFullPath, overwrite: false);
+    }
+
+    [Theory]
+    [InlineData(@"'base\'notes.txt", "'notes_from_source.txt", @"C:\Target\'base\'notes_from_source.txt")]
+    [InlineData(@" base\ notes.txt", " notes_from_source.txt", @"C:\Target\ base\ notes_from_source.txt")]
+    public void RenameSourceStrategy_Execute_WhenDefaultAcceptedOnEdgeCharacterPaths_PreservesFolderAndSuggestedFileName(
+        string scannedRelativePath,
+        string expectedSuggestedFileName,
+        string expectedTargetFullPath)
+    {
+        var strategy = new RenameSourceStrategy(_fileSystem, _ui);
+        var conflict = CreateScannedConflict(scannedRelativePath);
+
+        _ui.PromptForNewFileName(expectedSuggestedFileName, Arg.Any<string>()).Returns(expectedSuggestedFileName);
+
+        strategy.Execute(conflict, _sourceRoot, _targetRoot);
+
+        _ui.Received(1).PromptForNewFileName(expectedSuggestedFileName, Arg.Any<string>());
+        _fileSystem.Received(1).MoveFile(conflict.SourceFile.FullPath, expectedTargetFullPath, overwrite: false);
+    }
+
     #endregion
 
     #region SkipConflictStrategy Tests
@@ -307,9 +371,14 @@ public sealed class StrategyTests
 
     #region Helper Methods
 
-    private FileConflict CreateConflict(string relativePathString)
+    private FileConflict CreateConflict(string relativePathString) =>
+        CreateConflictForPath(new RelativeFilePath(relativePathString));
+
+    private FileConflict CreateScannedConflict(string scannedRelativePath) =>
+        CreateConflictForPath(RelativeFilePath.FromScannedPath(scannedRelativePath));
+
+    private FileConflict CreateConflictForPath(RelativeFilePath relativePath)
     {
-        var relativePath = new RelativeFilePath(relativePathString);
         var sourceMetadata = new FileMetadata(
             _sourceRoot.CombineWith(relativePath),
             1024,

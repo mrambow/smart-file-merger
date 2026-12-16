@@ -52,6 +52,15 @@ public sealed record RelativeFolderPath : IComparable<RelativeFolderPath>
 
     public override string ToString() => Value;
 
+    public RelativeFilePath CombineWith(RelativeFilePath relativeFilePath)
+    {
+        ArgumentNullException.ThrowIfNull(relativeFilePath);
+
+        return IsRoot
+            ? relativeFilePath
+            : RelativeFilePath.FromScannedPath($"{Value}{PrimarySeparator}{relativeFilePath.Value}");
+    }
+
     private static bool IsRootedPath(string path) =>
         path[0] is PrimarySeparator or AlternateSeparator ||
         path.Contains(VolumeSeparator);

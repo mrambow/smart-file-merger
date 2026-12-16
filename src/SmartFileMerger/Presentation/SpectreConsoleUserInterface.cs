@@ -17,6 +17,8 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
     private const string ModeSimulation = "Simulation (--dry-run, keine Änderungen)";
     private const double TimestampIdenticalToleranceSeconds = 2.0;
     private const string WingetUpgradeCommand = "winget upgrade Circularis.SmartFileMerger";
+    private const char DoubleQuote = '"';
+    private const char SingleQuote = '\'';
     private const char ReplacementChar = '\uFFFD';
 
     private readonly IAnsiConsole _console;
@@ -142,7 +144,12 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
             .AllowEmpty();
 
         var result = _console.Prompt(prompt);
-        return string.IsNullOrWhiteSpace(result) ? defaultFileName : result.Trim();
+        if (string.IsNullOrWhiteSpace(result) || string.Equals(result, defaultFileName, StringComparison.Ordinal))
+        {
+            return defaultFileName;
+        }
+
+        return result.Trim();
     }
 
     public string PromptForCustomTargetFilePath(string defaultFullPath)
@@ -157,7 +164,12 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
             .AllowEmpty();
 
         var result = _console.Prompt(prompt);
-        return string.IsNullOrWhiteSpace(result) ? defaultFullPath : CleanPath(result);
+        if (string.IsNullOrWhiteSpace(result) || string.Equals(result, defaultFullPath, StringComparison.Ordinal))
+        {
+            return defaultFullPath;
+        }
+
+        return CleanPath(result);
     }
 
     public void ShowInfo(string message)
@@ -322,8 +334,21 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
         return string.Equals(choice, ModeSimulation, StringComparison.Ordinal);
     }
 
-    private static string CleanPath(string? input) =>
-        input?.Trim().Trim('"', '\'') ?? string.Empty;
+    private static string CleanPath(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = input.Trim();
+        return HasMatchingEnclosingQuotes(trimmed) ? trimmed[1..^1] : trimmed;
+    }
+
+    private static bool HasMatchingEnclosingQuotes(string value) =>
+        value.Length >= 2 &&
+        ((value[0] == DoubleQuote && value[^1] == DoubleQuote) ||
+         (value[0] == SingleQuote && value[^1] == SingleQuote));
 
     #endregion
 

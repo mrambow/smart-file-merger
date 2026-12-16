@@ -94,6 +94,24 @@ public sealed class ProgressModelsTests
     }
 
     [Fact]
+    public void RelativeFolderPath_CombineWith_WhenRootOrNestedWithEdgeCharacters_PreservesFolderAndFileVerbatim()
+    {
+        var rootFile = RelativeFilePath.FromScannedPath("'notes.txt");
+        var spacedFile = RelativeFilePath.FromScannedPath(" lead.txt");
+        var apostropheFolder = new RelativeFolderPath("'base");
+        var spacedFolder = new RelativeFolderPath(" base");
+        var nestedFolder = new RelativeFolderPath(@"docs\..'");
+
+        RelativeFolderPath.Root.CombineWith(rootFile).Value.Should().Be("'notes.txt");
+        apostropheFolder.CombineWith(spacedFile).Value.Should().Be(@"'base\ lead.txt");
+        spacedFolder.CombineWith(rootFile).Value.Should().Be(@" base\'notes.txt");
+        nestedFolder.CombineWith(RelativeFilePath.FromScannedPath("a.txt")).Value.Should().Be(@"docs\..'\a.txt");
+
+        var actNull = () => apostropheFolder.CombineWith(null!);
+        actNull.Should().Throw<ArgumentNullException>();
+    }
+
+    [Fact]
     public void ScannedFile_Constructor_WhenValid_AssignsProperties()
     {
         var relativePath = new RelativeFilePath(@"docs\report.pdf");
