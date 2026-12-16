@@ -13,7 +13,7 @@ public interface IFileSystemService
 
     void CreateDirectory(string path);
 
-    IReadOnlyList<RelativeFilePath> GetAllRelativeFilePaths(DirectoryRoot root);
+    IReadOnlyList<ScannedFile> ScanFiles(DirectoryRoot root);
 
     FileMetadata GetMetadata(string fullPath);
 

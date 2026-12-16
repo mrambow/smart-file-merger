@@ -1,7 +1,9 @@
 namespace SmartFileMerger.Tests.Infrastructure;
 
+using System.Diagnostics;
 using System.IO;
 using FluentAssertions;
+using SmartFileMerger.Application;
 using SmartFileMerger.Domain.Models;
 using SmartFileMerger.Infrastructure;
 using Xunit;
@@ -90,7 +92,7 @@ public sealed class WindowsFileSystemServiceIntegrationTests : IDisposable
     }
 
     [Fact]
-    public void GetAllRelativeFilePaths_WhenFilesExist_ReturnsAllRelativePathsRecursively()
+    public void ScanFiles_WhenFilesExist_ReturnsRelativePathsAndAccurateSizesRecursively()
     {
         var root = new DirectoryRoot(_testDirectory);
         var subDir = Path.Combine(_testDirectory, "sub");
@@ -98,24 +100,162 @@ public sealed class WindowsFileSystemServiceIntegrationTests : IDisposable
 
         var file1 = Path.Combine(_testDirectory, "root_file.txt");
         var file2 = Path.Combine(subDir, "nested_file.txt");
+        var emptyFile = Path.Combine(subDir, "empty.bin");
         File.WriteAllText(file1, "1");
-        File.WriteAllText(file2, "2");
+        File.WriteAllText(file2, "hello");
+        File.WriteAllBytes(emptyFile, []);
 
-        var results = _sut.GetAllRelativeFilePaths(root);
+        var results = _sut.ScanFiles(root);
 
-        results.Should().HaveCount(2);
-        results.Select(r => r.Value).Should().Contain("root_file.txt");
-        results.Select(r => r.Value).Should().Contain(Path.Combine("sub", "nested_file.txt"));
+        results.Should().HaveCount(3);
+        results.Should().Contain(f => f.RelativePath.Value == "root_file.txt" && f.SizeInBytes == 1);
+        results.Should().Contain(f => f.RelativePath.Value == Path.Combine("sub", "nested_file.txt") && f.SizeInBytes == 5);
+        results.Should().Contain(f => f.RelativePath.Value == Path.Combine("sub", "empty.bin") && f.SizeInBytes == 0);
     }
 
     [Fact]
-    public void GetAllRelativeFilePaths_WhenDirectoryDoesNotExist_ReturnsEmptyList()
+    public void ScanFiles_WhenDirectoryDoesNotExist_ReturnsEmptyList()
     {
         var nonExistentRoot = new DirectoryRoot(Path.Combine(_testDirectory, "missing"));
 
-        var results = _sut.GetAllRelativeFilePaths(nonExistentRoot);
+        var results = _sut.ScanFiles(nonExistentRoot);
 
         results.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ScanFiles_WhenFoldersAndFilesHaveLeadingApostrophesOrLeadingSpaces_PreservesExactRelativePaths()
+    {
+        string[] relativeFilePaths =
+        [
+            Path.Combine("'base", "a.txt"),
+            Path.Combine(" base", "b.txt"),
+            Path.Combine("base", "c.txt"),
+            Path.Combine("base'", "d.txt"),
+            Path.Combine("docs", "..'", "e.txt"),
+            "'notes'.txt",
+            " leading.txt"
+        ];
+
+        foreach (var relativePath in relativeFilePaths)
+        {
+            var fullPath = Path.Combine(_testDirectory, relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+            File.WriteAllText(fullPath, relativePath);
+        }
+
+        var root = new DirectoryRoot(_testDirectory);
+        var scanned = _sut.ScanFiles(root);
+        var batches = MergeProgressTracker.GroupByFolder(scanned);
+
+        scanned.Should().HaveCount(relativeFilePaths.Length);
+        scanned.Select(f => f.RelativePath.Value).Should().BeEquivalentTo(relativeFilePaths);
+        batches.Select(b => b.Folder.Value).Should().BeEquivalentTo(
+            string.Empty,
+            "'base",
+            " base",
+            "base",
+            "base'",
+            Path.Combine("docs", "..'"));
+    }
+
+    [Fact]
+    public void ScanFiles_AndRemoveEmptyDirectories_DoNotFollowDirectoryJunctions()
+    {
+        var externalTargetDir = Path.Combine(Path.GetTempPath(), "SmartFileMergerExternal_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(externalTargetDir);
+        var externalFile = Path.Combine(externalTargetDir, "external_secret.txt");
+        var externalEmptySubDir = Path.Combine(externalTargetDir, "external_empty");
+        File.WriteAllText(externalFile, "external data");
+        Directory.CreateDirectory(externalEmptySubDir);
+
+        var junctionPath = Path.Combine(_testDirectory, "junction_out");
+        var normalFile = Path.Combine(_testDirectory, "normal.txt");
+        File.WriteAllText(normalFile, "ok");
+
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c mklink /J \"{junctionPath}\" \"{externalTargetDir}\"",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            process!.WaitForExit();
+            process.ExitCode.Should().Be(0);
+
+            var root = new DirectoryRoot(_testDirectory);
+            var scanned = _sut.ScanFiles(root);
+            _sut.RemoveEmptyDirectories(root);
+
+            scanned.Should().ContainSingle(f => f.RelativePath.Value == "normal.txt");
+            scanned.Should().NotContain(f => f.RelativePath.Value.Contains("external_secret.txt"));
+            Directory.Exists(externalEmptySubDir).Should().BeTrue();
+            File.Exists(externalFile).Should().BeTrue();
+            Directory.Exists(junctionPath).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(junctionPath))
+            {
+                Directory.Delete(junctionPath, recursive: false);
+            }
+
+            if (Directory.Exists(externalTargetDir))
+            {
+                Directory.Delete(externalTargetDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void ScanFiles_AndRemoveEmptyDirectories_DoNotFollowOrDeleteBrokenDirectoryJunctions()
+    {
+        var vanishedTargetDir = Path.Combine(Path.GetTempPath(), "SmartFileMergerBrokenTarget_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(vanishedTargetDir);
+
+        var brokenJunctionPath = Path.Combine(_testDirectory, "broken_junction");
+        var normalFile = Path.Combine(_testDirectory, "keep.txt");
+        File.WriteAllText(normalFile, "ok");
+
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c mklink /J \"{brokenJunctionPath}\" \"{vanishedTargetDir}\"",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            process!.WaitForExit();
+            process.ExitCode.Should().Be(0);
+
+            Directory.Delete(vanishedTargetDir, recursive: false);
+
+            var root = new DirectoryRoot(_testDirectory);
+            var scanned = _sut.ScanFiles(root);
+            _sut.RemoveEmptyDirectories(root);
+
+            scanned.Should().ContainSingle(f => f.RelativePath.Value == "keep.txt");
+            Directory.Exists(brokenJunctionPath).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(brokenJunctionPath))
+            {
+                Directory.Delete(brokenJunctionPath, recursive: false);
+            }
+
+            if (Directory.Exists(vanishedTargetDir))
+            {
+                Directory.Delete(vanishedTargetDir, recursive: true);
+            }
+        }
     }
 
     [Fact]

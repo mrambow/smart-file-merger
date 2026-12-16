@@ -10,7 +10,7 @@ using SmartFileMerger.Domain.Models;
 /// </summary>
 public class MergeOrchestrator
 {
-    private const int SingleProgressStep = 1;
+    internal const string ScanSourceStatusMessage = "Scanne Quellverzeichnis …";
 
     private readonly IFileSystemService _fileSystem;
     private readonly IUserInterface _ui;
@@ -92,25 +92,83 @@ public class MergeOrchestrator
         bool isDryRun,
         CancellationToken cancellationToken)
     {
-        var relativePaths = _fileSystem.GetAllRelativeFilePaths(source);
-        var result = new ScanPartitionResult(relativePaths.Count);
+        IReadOnlyList<FolderFileBatch> folderBatches = [];
+        _ui.RunWithStatus(
+            ScanSourceStatusMessage,
+            () => folderBatches = ScanAndGroupSourceFiles(source));
 
-        if (relativePaths.Count == 0)
+        var totalFiles = folderBatches.Sum(batch => batch.Files.Count);
+        var result = new ScanPartitionResult(totalFiles);
+
+        if (totalFiles == 0)
         {
             return result;
         }
 
-        _ui.RunWithProgress(relativePaths.Count, reportProgress =>
-        {
-            foreach (var relativePath in relativePaths)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                reportProgress(relativePath.Value, SingleProgressStep);
-                ProcessFile(source, target, relativePath, isDryRun, result);
-            }
-        });
+        var tracker = new MergeProgressTracker(folderBatches);
+        _ui.RunWithProgress(reportProgress =>
+            ProcessFolderBatches(
+                source,
+                target,
+                folderBatches,
+                isDryRun,
+                result,
+                tracker,
+                reportProgress,
+                cancellationToken));
 
         return result;
+    }
+
+    private IReadOnlyList<FolderFileBatch> ScanAndGroupSourceFiles(DirectoryRoot source)
+    {
+        var scannedFiles = _fileSystem.ScanFiles(source);
+        return MergeProgressTracker.GroupByFolder(scannedFiles);
+    }
+
+    private void ProcessFolderBatches(
+        DirectoryRoot source,
+        DirectoryRoot target,
+        IReadOnlyList<FolderFileBatch> folderBatches,
+        bool isDryRun,
+        ScanPartitionResult result,
+        MergeProgressTracker tracker,
+        Action<MergeProgressUpdate> reportProgress,
+        CancellationToken cancellationToken)
+    {
+        foreach (var folderBatch in folderBatches)
+        {
+            foreach (var scannedFile in folderBatch.Files)
+            {
+                ProcessTrackedFile(
+                    source,
+                    target,
+                    folderBatch,
+                    scannedFile,
+                    isDryRun,
+                    result,
+                    tracker,
+                    reportProgress,
+                    cancellationToken);
+            }
+        }
+    }
+
+    private void ProcessTrackedFile(
+        DirectoryRoot source,
+        DirectoryRoot target,
+        FolderFileBatch folderBatch,
+        ScannedFile scannedFile,
+        bool isDryRun,
+        ScanPartitionResult result,
+        MergeProgressTracker tracker,
+        Action<MergeProgressUpdate> reportProgress,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        reportProgress(tracker.BeginFile(folderBatch, scannedFile, result.ToLiveCounters()));
+        ProcessFile(source, target, scannedFile.RelativePath, isDryRun, result);
+        reportProgress(tracker.CompleteFile(folderBatch, scannedFile, result.ToLiveCounters()));
     }
 
     private void ProcessFile(
@@ -245,5 +303,8 @@ public class MergeOrchestrator
         {
             TotalFilesScanned = totalFilesScanned;
         }
+
+        public MergeLiveCounters ToLiveCounters() =>
+            new(FilesMovedDirectly, IdenticalFilesSkipped, ConflictQueue.Count, ErrorsOccurred);
     }
 }

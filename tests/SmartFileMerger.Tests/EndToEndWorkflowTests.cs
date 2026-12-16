@@ -405,7 +405,7 @@ public sealed class EndToEndWorkflowTests : IDisposable
     {
         // Arrange
         var services = new ServiceCollection();
-        var ui = Substitute.For<IUserInterface>();
+        var ui = CreateMockUi();
         var updateCheck = Substitute.For<IUpdateCheckService>();
         var fileSystem = Substitute.For<IFileSystemService>();
 
@@ -419,17 +419,10 @@ public sealed class EndToEndWorkflowTests : IDisposable
 
         fileSystem.DirectoryExists(source.FullPath).Returns(true);
         fileSystem.DirectoryExists(target.FullPath).Returns(true);
-        fileSystem.GetAllRelativeFilePaths(source).Returns([new RelativeFilePath("failing_file.txt")]);
+        fileSystem.ScanFiles(source).Returns([new ScannedFile(new RelativeFilePath("failing_file.txt"), 128)]);
         fileSystem.FileExists(Arg.Any<string>()).Returns(false);
         fileSystem.When(x => x.MoveFile(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>()))
                   .Do(_ => throw new IOException("I/O failure during file move"));
-
-        ui.When(x => x.RunWithProgress(Arg.Any<int>(), Arg.Any<Action<Action<string, int>>>()))
-          .Do(callInfo =>
-          {
-              var work = callInfo.Arg<Action<Action<string, int>>>();
-              work((_, _) => { });
-          });
 
         services.AddSingleton(fileSystem);
         services.AddSingleton(ui);
@@ -660,11 +653,14 @@ public sealed class EndToEndWorkflowTests : IDisposable
     {
         var ui = Substitute.For<IUserInterface>();
 
-        ui.When(x => x.RunWithProgress(Arg.Any<int>(), Arg.Any<Action<Action<string, int>>>()))
+        ui.When(x => x.RunWithStatus(Arg.Any<string>(), Arg.Any<Action>()))
+          .Do(callInfo => callInfo.Arg<Action>()());
+
+        ui.When(x => x.RunWithProgress(Arg.Any<Action<Action<MergeProgressUpdate>>>()))
           .Do(callInfo =>
           {
-              var work = callInfo.Arg<Action<Action<string, int>>>();
-              work((_, _) => { });
+              var work = callInfo.Arg<Action<Action<MergeProgressUpdate>>>();
+              work(_ => { });
           });
 
         if (chosenStrategy is not null)
