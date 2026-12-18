@@ -457,6 +457,17 @@ public class SpectreConsoleUserInterfaceTests
         _console.Output.Should().NotContain("[[2025]]");
     }
 
+    [Fact]
+    public void PromptForNewFileName_WhenDefaultHasLeadingSpaceAndUserPressesEnter_PreservesLeadingSpace()
+    {
+        const string defaultName = " leading_from_source.txt";
+        _console.Input.PushTextWithEnter(string.Empty);
+
+        var result = _sut.PromptForNewFileName(defaultName, "Neuer Name:");
+
+        result.Should().Be(defaultName);
+    }
+
     #endregion
 
     #region PromptForCustomTargetFilePath Tests
@@ -498,6 +509,21 @@ public class SpectreConsoleUserInterfaceTests
         result.Should().Be(defaultPath);
         _console.Output.Should().Contain(defaultPath);
         _console.Output.Should().NotContain("[[2025]]");
+    }
+
+    [Theory]
+    [InlineData(@"C:\Target\'base\file_backup_20260101.txt'", "", @"C:\Target\'base\file_backup_20260101.txt'")]
+    [InlineData(@"C:\Target\default.txt", @"  C:\Target\'base\custom.txt'  ", @"C:\Target\'base\custom.txt'")]
+    public void PromptForCustomTargetFilePath_WhenDefaultOrUnquotedInputEndsWithApostrophe_PreservesApostrophe(
+        string defaultPath,
+        string userInput,
+        string expected)
+    {
+        _console.Input.PushTextWithEnter(userInput);
+
+        var result = _sut.PromptForCustomTargetFilePath(defaultPath);
+
+        result.Should().Be(expected);
     }
 
     #endregion

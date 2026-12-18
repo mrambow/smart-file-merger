@@ -43,10 +43,8 @@ public sealed class MoveOrRenameTargetStrategy : IConflictResolutionStrategy
     {
         var timestamp = DateTime.UtcNow.ToString(TimestampFormat);
         var backupFileName = $"{conflict.RelativePath.FileNameWithoutExtension}_backup_{timestamp}{conflict.RelativePath.Extension}";
-
-        var relativeBackup = string.IsNullOrEmpty(conflict.RelativePath.DirectoryName)
-            ? new RelativeFilePath(backupFileName)
-            : new RelativeFilePath($"{conflict.RelativePath.DirectoryName}/{backupFileName}");
+        var backupFile = RelativeFilePath.FromScannedPath(backupFileName);
+        var relativeBackup = conflict.RelativePath.Folder.CombineWith(backupFile);
 
         return targetRoot.CombineWith(relativeBackup);
     }
