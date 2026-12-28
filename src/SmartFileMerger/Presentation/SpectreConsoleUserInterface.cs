@@ -20,14 +20,17 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
     private const char DoubleQuote = '"';
     private const char SingleQuote = '\'';
     private const char ReplacementChar = '\uFFFD';
+    private const string ExitConfirmationPrompt = "\n[dim]Drücke eine beliebige Taste zum Beenden …[/]";
 
     private readonly IAnsiConsole _console;
     private readonly IFileSystemService _fileSystemService;
+    private readonly bool _usesSystemConsole;
 
     public SpectreConsoleUserInterface(
         IAnsiConsole? console = null,
         IFileSystemService? fileSystemService = null)
     {
+        _usesSystemConsole = console is null;
         _console = console ?? AnsiConsole.Console;
         _fileSystemService = fileSystemService ?? new WindowsFileSystemService();
     }
@@ -214,6 +217,21 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
 
         _console.Write(panel);
     }
+
+    public void WaitForExitConfirmation()
+    {
+        if (!CanWaitForExitConfirmation())
+        {
+            return;
+        }
+
+        _console.MarkupLine(ExitConfirmationPrompt);
+        _console.Input.ReadKey(intercept: true);
+    }
+
+    private bool CanWaitForExitConfirmation() =>
+        _console.Profile.Capabilities.Interactive &&
+        (!_usesSystemConsole || !Console.IsInputRedirected);
 
     #region Private Helpers - Prompts
 

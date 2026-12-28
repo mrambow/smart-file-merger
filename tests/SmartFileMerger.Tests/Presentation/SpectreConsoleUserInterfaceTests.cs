@@ -581,6 +581,38 @@ public class SpectreConsoleUserInterfaceTests
 
     #endregion
 
+    #region WaitForExitConfirmation Tests
+
+    [Fact]
+    public void WaitForExitConfirmation_WhenConsoleIsInteractive_RendersPromptAndConsumesKeyPress()
+    {
+        // Arrange
+        _console.Input.PushKey(ConsoleKey.Enter);
+
+        // Act
+        _sut.WaitForExitConfirmation();
+
+        // Assert
+        _console.Output.Should().Contain("Drücke eine beliebige Taste zum Beenden …");
+        _console.Input.IsKeyAvailable().Should().BeFalse();
+    }
+
+    [Fact]
+    public void WaitForExitConfirmation_WhenConsoleIsNonInteractive_ReturnsImmediatelyWithoutOutputOrBlocking()
+    {
+        // Arrange
+        _console.Profile.Capabilities.Interactive = false;
+
+        // Act
+        var act = () => _sut.WaitForExitConfirmation();
+
+        // Assert
+        act.Should().NotThrow();
+        _console.Output.Should().BeEmpty();
+    }
+
+    #endregion
+
     #region PromptForConflictResolution Tests
 
     [Fact]

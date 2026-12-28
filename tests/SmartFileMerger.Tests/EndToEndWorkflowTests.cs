@@ -4,6 +4,7 @@ using System.Reflection;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using Spectre.Console.Testing;
 using SmartFileMerger.Application;
 using SmartFileMerger.Application.Strategies;
 using SmartFileMerger.Domain.Interfaces;
@@ -662,6 +663,280 @@ public sealed class EndToEndWorkflowTests : IDisposable
         exitCode.Should().Be(0);
         ui.Received(1).PromptConfiguration();
         ui.Received(1).ConfirmMerge(source, target, false);
+    }
+
+    [Fact]
+    public async Task ExecuteWorkflowAsync_WhenNullArgumentsPassed_ThrowsArgumentNullException()
+    {
+        // Arrange
+        using var provider = new ServiceCollection().BuildServiceProvider();
+        var ui = Substitute.For<IUserInterface>();
+
+        // Act
+        var actProvider = () => Program.ExecuteWorkflowAsync(null!, ui);
+        var actUi = () => Program.ExecuteWorkflowAsync(provider, null!);
+
+        // Assert
+        await actProvider.Should().ThrowAsync<ArgumentNullException>();
+        await actUi.Should().ThrowAsync<ArgumentNullException>();
+    }
+
+    [Fact]
+    public async Task ExecuteWorkflowAsync_WhenInteractiveMergeCompletes_WaitsForExitAfterDisplayingSummary()
+    {
+        // Arrange
+        CreateTestScenarioHierarchy();
+        var services = new ServiceCollection();
+        var ui = CreateMockUi();
+        var updateCheck = Substitute.For<IUpdateCheckService>();
+        var fileSystem = new WindowsFileSystemService();
+
+        var source = new DirectoryRoot(_sourceDir);
+        var target = new DirectoryRoot(_targetDir);
+
+        ui.PromptConfiguration().Returns((source, target, false));
+        ui.ConfirmMerge(source, target, false).Returns(true);
+        updateCheck.CheckForUpdateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                   .Returns((false, string.Empty, string.Empty));
+
+        var overwriteStrategy = new OverwriteTargetStrategy(fileSystem);
+        ui.PromptForConflictResolution(Arg.Any<FileConflict>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<IReadOnlyList<IConflictResolutionStrategy>>())
+          .Returns(overwriteStrategy);
+
+        services.AddSingleton<IFileSystemService>(fileSystem);
+        services.AddSingleton(ui);
+        services.AddSingleton(updateCheck);
+        services.AddTransient<IConflictResolutionStrategy>(_ => overwriteStrategy);
+        services.AddSingleton<ConflictResolutionRunner>();
+        services.AddSingleton<MergeOrchestrator>();
+
+        using var provider = services.BuildServiceProvider();
+
+        // Act
+        var exitCode = await Program.ExecuteWorkflowAsync(provider, ui);
+
+        // Assert
+        exitCode.Should().Be(0);
+        Received.InOrder(() =>
+        {
+            ui.DisplayMergeSummary(Arg.Is<MergeSummary>(s => s.ErrorsOccurred == 0));
+            ui.WaitForExitConfirmation();
+        });
+    }
+
+    [Fact]
+    public async Task ExecuteWorkflowAsync_WhenInteractiveUserCancelsMerge_WaitsForExitAfterCancellationInfo()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        var ui = Substitute.For<IUserInterface>();
+        var updateCheck = Substitute.For<IUpdateCheckService>();
+        var fileSystem = Substitute.For<IFileSystemService>();
+
+        var source = new DirectoryRoot(_sourceDir);
+        var target = new DirectoryRoot(_targetDir);
+
+        ui.PromptConfiguration().Returns((source, target, false));
+        ui.ConfirmMerge(source, target, false).Returns(false);
+        updateCheck.CheckForUpdateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                   .Returns((false, string.Empty, string.Empty));
+
+        services.AddSingleton(fileSystem);
+        services.AddSingleton(ui);
+        services.AddSingleton(updateCheck);
+        services.AddSingleton<ConflictResolutionRunner>();
+        services.AddSingleton<MergeOrchestrator>();
+        services.AddTransient<IConflictResolutionStrategy, OverwriteTargetStrategy>();
+
+        using var provider = services.BuildServiceProvider();
+
+        // Act
+        var exitCode = await Program.ExecuteWorkflowAsync(provider, ui);
+
+        // Assert
+        exitCode.Should().Be(0);
+        Received.InOrder(() =>
+        {
+            ui.ShowInfo("Vorgang durch Benutzer abgebrochen.");
+            ui.WaitForExitConfirmation();
+        });
+    }
+
+    [Fact]
+    public async Task ExecuteWorkflowAsync_WhenInteractiveRunThrowsUnhandledException_ShowsErrorWaitsForExitAndReturnsErrorCode()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        var ui = Substitute.For<IUserInterface>();
+        var updateCheck = Substitute.For<IUpdateCheckService>();
+        var fileSystem = Substitute.For<IFileSystemService>();
+
+        ui.When(x => x.ShowHeader()).Do(_ => throw new InvalidOperationException("Boom in interactive mode"));
+
+        services.AddSingleton(fileSystem);
+        services.AddSingleton(ui);
+        services.AddSingleton(updateCheck);
+        services.AddSingleton<ConflictResolutionRunner>();
+        services.AddSingleton<MergeOrchestrator>();
+        services.AddTransient<IConflictResolutionStrategy, OverwriteTargetStrategy>();
+
+        using var provider = services.BuildServiceProvider();
+
+        // Act
+        var exitCode = await Program.ExecuteWorkflowAsync(provider, ui);
+
+        // Assert
+        exitCode.Should().Be(1);
+        Received.InOrder(() =>
+        {
+            ui.ShowError(Arg.Is<string>(msg => msg.Contains("Boom in interactive mode")));
+            ui.WaitForExitConfirmation();
+        });
+    }
+
+    [Fact]
+    public async Task ExecuteWorkflowAsync_WhenDirectCliArgumentsProvided_DoesNotWaitForExitConfirmation()
+    {
+        // Arrange
+        CreateTestScenarioHierarchy();
+        var services = new ServiceCollection();
+        var ui = CreateMockUi();
+        var updateCheck = Substitute.For<IUpdateCheckService>();
+        var fileSystem = new WindowsFileSystemService();
+
+        var expectedSource = new DirectoryRoot(_sourceDir);
+        var expectedTarget = new DirectoryRoot(_targetDir);
+
+        ui.ConfirmMerge(expectedSource, expectedTarget, false).Returns(true);
+        updateCheck.CheckForUpdateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                   .Returns((false, string.Empty, string.Empty));
+
+        var overwriteStrategy = new OverwriteTargetStrategy(fileSystem);
+        ui.PromptForConflictResolution(Arg.Any<FileConflict>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<IReadOnlyList<IConflictResolutionStrategy>>())
+          .Returns(overwriteStrategy);
+
+        services.AddSingleton<IFileSystemService>(fileSystem);
+        services.AddSingleton(ui);
+        services.AddSingleton(updateCheck);
+        services.AddTransient<IConflictResolutionStrategy>(_ => overwriteStrategy);
+        services.AddSingleton<ConflictResolutionRunner>();
+        services.AddSingleton<MergeOrchestrator>();
+
+        using var provider = services.BuildServiceProvider();
+
+        // Act
+        var exitCode = await Program.ExecuteWorkflowAsync(provider, ui, [_sourceDir, _targetDir]);
+
+        // Assert
+        exitCode.Should().Be(0);
+        ui.DidNotReceive().PromptConfiguration();
+        ui.Received(1).DisplayMergeSummary(Arg.Is<MergeSummary>(s => s.ErrorsOccurred == 0));
+        ui.DidNotReceive().WaitForExitConfirmation();
+    }
+
+    [Fact]
+    public async Task ExecuteWorkflowAsync_WhenDirectCliArgumentsThrowException_DoesNotWaitForExitConfirmation()
+    {
+        // Arrange
+        var missingSource = Path.Combine(_tempRoot, "missing-source");
+        var services = new ServiceCollection();
+        var ui = CreateMockUi();
+        var updateCheck = Substitute.For<IUpdateCheckService>();
+        var fileSystem = Substitute.For<IFileSystemService>();
+
+        fileSystem.DirectoryExists(missingSource).Returns(false);
+        ui.ConfirmMerge(Arg.Any<DirectoryRoot>(), Arg.Any<DirectoryRoot>(), false).Returns(true);
+        updateCheck.CheckForUpdateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                   .Returns((false, string.Empty, string.Empty));
+
+        services.AddSingleton(fileSystem);
+        services.AddSingleton(ui);
+        services.AddSingleton(updateCheck);
+        services.AddSingleton<ConflictResolutionRunner>();
+        services.AddSingleton<MergeOrchestrator>();
+        services.AddTransient<IConflictResolutionStrategy, OverwriteTargetStrategy>();
+
+        using var provider = services.BuildServiceProvider();
+
+        // Act
+        var exitCode = await Program.ExecuteWorkflowAsync(provider, ui, [missingSource, _targetDir]);
+
+        // Assert
+        exitCode.Should().Be(1);
+        ui.Received(1).ShowError(Arg.Is<string>(msg => msg.Contains(missingSource)));
+        ui.DidNotReceive().WaitForExitConfirmation();
+    }
+
+    [Theory]
+    [InlineData("--no-wait")]
+    [InlineData("--NO-WAIT")]
+    public async Task ExecuteWorkflowAsync_WhenNoWaitFlagProvidedInInteractiveMode_DoesNotWaitForExitConfirmation(string noWaitFlag)
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        var ui = Substitute.For<IUserInterface>();
+        var updateCheck = Substitute.For<IUpdateCheckService>();
+        var fileSystem = Substitute.For<IFileSystemService>();
+
+        var source = new DirectoryRoot(_sourceDir);
+        var target = new DirectoryRoot(_targetDir);
+
+        ui.PromptConfiguration().Returns((source, target, false));
+        ui.ConfirmMerge(source, target, false).Returns(false);
+        updateCheck.CheckForUpdateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                   .Returns((false, string.Empty, string.Empty));
+
+        services.AddSingleton(fileSystem);
+        services.AddSingleton(ui);
+        services.AddSingleton(updateCheck);
+        services.AddSingleton<ConflictResolutionRunner>();
+        services.AddSingleton<MergeOrchestrator>();
+        services.AddTransient<IConflictResolutionStrategy, OverwriteTargetStrategy>();
+
+        using var provider = services.BuildServiceProvider();
+
+        // Act
+        var exitCode = await Program.ExecuteWorkflowAsync(provider, ui, [noWaitFlag]);
+
+        // Assert
+        exitCode.Should().Be(0);
+        ui.Received(1).PromptConfiguration();
+        ui.Received(1).ShowInfo("Vorgang durch Benutzer abgebrochen.");
+        ui.DidNotReceive().WaitForExitConfirmation();
+    }
+
+    [Fact]
+    public async Task ExecuteWorkflowAsync_WhenConsoleIsNonInteractive_ExitsCleanlyWithoutBlockingOrPrompt()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        var testConsole = new TestConsole();
+        testConsole.Profile.Width = 120;
+        testConsole.Profile.Capabilities.Interactive = false;
+
+        var fileSystem = Substitute.For<IFileSystemService>();
+        var ui = new SpectreConsoleUserInterface(testConsole, fileSystem);
+        var updateCheck = Substitute.For<IUpdateCheckService>();
+
+        updateCheck.CheckForUpdateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                   .Returns((false, string.Empty, string.Empty));
+
+        services.AddSingleton(fileSystem);
+        services.AddSingleton<IUserInterface>(ui);
+        services.AddSingleton(updateCheck);
+        services.AddSingleton<ConflictResolutionRunner>();
+        services.AddSingleton<MergeOrchestrator>();
+        services.AddTransient<IConflictResolutionStrategy, OverwriteTargetStrategy>();
+
+        using var provider = services.BuildServiceProvider();
+
+        // Act
+        var exitCode = await Program.ExecuteWorkflowAsync(provider, ui, args: null);
+
+        // Assert
+        exitCode.Should().Be(1);
+        testConsole.Output.Should().Contain("[ERROR]");
+        testConsole.Output.Should().NotContain("Drücke eine beliebige Taste zum Beenden …");
     }
 
     #endregion
