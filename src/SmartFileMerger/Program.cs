@@ -18,6 +18,11 @@ public static class Program
     private const int ErrorExitCode = 1;
     private const int UpdateTimeoutSeconds = 2;
     private const string UserCancelledMessage = "Vorgang durch Benutzer abgebrochen.";
+    private const string UnexpectedErrorPrefix = "Ein unerwarteter Fehler ist aufgetreten: ";
+    private const string FlagPrefix = "-";
+    private const string DryRunLongFlag = "--dry-run";
+    private const string DryRunShortFlag = "-d";
+    private const string NoWaitFlag = "--no-wait";
     private const string DefaultVersionFallback = "1.0.0";
 
     public static async Task<int> Main(string[] args) =>
@@ -25,18 +30,15 @@ public static class Program
 
     public static async Task<int> RunAsync(string[]? args = null, IServiceProvider? customServices = null)
     {
-        var serviceProvider = customServices ?? ConfigureServices();
-        var ui = serviceProvider.GetRequiredService<IUserInterface>();
+        if (customServices is not null)
+        {
+            var customUi = customServices.GetRequiredService<IUserInterface>();
+            return await ExecuteWorkflowAsync(customServices, customUi, args);
+        }
 
-        try
-        {
-            return await ExecuteWorkflowAsync(serviceProvider, ui, args);
-        }
-        catch (Exception ex)
-        {
-            ui.ShowError($"Ein unerwarteter Fehler ist aufgetreten: {ex.Message}");
-            return ErrorExitCode;
-        }
+        using var serviceProvider = ConfigureServices();
+        var ui = serviceProvider.GetRequiredService<IUserInterface>();
+        return await ExecuteWorkflowAsync(serviceProvider, ui, args);
     }
 
     public static Task<int> RunAsync(IServiceProvider serviceProvider, IUserInterface ui, string[]? args = null) =>
@@ -75,10 +77,26 @@ public static class Program
         ArgumentNullException.ThrowIfNull(serviceProvider);
         ArgumentNullException.ThrowIfNull(ui);
 
-        ui.ShowHeader();
-        await ShowUpdateNoticeIfAvailableAsync(serviceProvider, ui);
+        var hasCliConfig = TryParseCommandLineArguments(args, out var cliConfig);
+        var shouldWaitForExit = !HasNoWaitFlag(args) && !hasCliConfig;
 
-        return await ExecuteMergeWorkflowAsync(serviceProvider, ui, args);
+        try
+        {
+            ui.ShowHeader();
+            await ShowUpdateNoticeIfAvailableAsync(serviceProvider, ui);
+
+            var configuration = ResolveConfiguration(hasCliConfig, cliConfig, ui);
+            return await ExecuteMergeWorkflowAsync(serviceProvider, ui, configuration);
+        }
+        catch (Exception ex)
+        {
+            ui.ShowError($"{UnexpectedErrorPrefix}{ex.Message}");
+            return ErrorExitCode;
+        }
+        finally
+        {
+            WaitForExitIfRequired(ui, shouldWaitForExit);
+        }
     }
 
     private static async Task ShowUpdateNoticeIfAvailableAsync(IServiceProvider serviceProvider, IUserInterface ui)
@@ -112,10 +130,10 @@ public static class Program
     private static async Task<int> ExecuteMergeWorkflowAsync(
         IServiceProvider serviceProvider,
         IUserInterface ui,
-        string[]? args)
+        (DirectoryRoot Source, DirectoryRoot Target, bool IsDryRun) configuration)
     {
         var orchestrator = serviceProvider.GetRequiredService<MergeOrchestrator>();
-        var (source, target, isDryRun) = ResolveConfiguration(args, ui);
+        var (source, target, isDryRun) = configuration;
 
         if (!ui.ConfirmMerge(source, target, isDryRun))
         {
@@ -129,11 +147,22 @@ public static class Program
         return summary.ErrorsOccurred > 0 ? ErrorExitCode : SuccessExitCode;
     }
 
+    private static void WaitForExitIfRequired(IUserInterface ui, bool shouldWaitForExit)
+    {
+        if (!shouldWaitForExit)
+        {
+            return;
+        }
+
+        ui.WaitForExitConfirmation();
+    }
+
     private static (DirectoryRoot Source, DirectoryRoot Target, bool IsDryRun) ResolveConfiguration(
-        string[]? args,
+        bool hasCliConfig,
+        (DirectoryRoot Source, DirectoryRoot Target, bool IsDryRun) cliConfig,
         IUserInterface ui)
     {
-        if (TryParseCommandLineArguments(args, out var cliConfig))
+        if (hasCliConfig)
         {
             return cliConfig;
         }
@@ -163,12 +192,18 @@ public static class Program
         return TryCreateDirectoryRoots(nonFlagArgs[0], nonFlagArgs[1], isDryRun, out config);
     }
 
+    private static bool HasNoWaitFlag(string[]? args) =>
+        args is not null && args.Any(IsNoWaitFlag);
+
     private static bool IsFlag(string arg) =>
-        arg.StartsWith("-", StringComparison.Ordinal);
+        !string.IsNullOrEmpty(arg) && arg.StartsWith(FlagPrefix, StringComparison.Ordinal);
 
     private static bool IsDryRunFlag(string arg) =>
-        string.Equals(arg, "--dry-run", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(arg, "-d", StringComparison.OrdinalIgnoreCase);
+        string.Equals(arg, DryRunLongFlag, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(arg, DryRunShortFlag, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsNoWaitFlag(string arg) =>
+        string.Equals(arg, NoWaitFlag, StringComparison.OrdinalIgnoreCase);
 
     private static bool TryCreateDirectoryRoots(
         string sourcePath,

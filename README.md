@@ -99,6 +99,11 @@ Run in simulation mode (no disk modifications):
 sfm "C:\Path\To\Source" "D:\Path\To\Target" --dry-run
 ```
 
+Run in interactive mode without waiting for a keypress before exiting:
+```powershell
+sfm --no-wait
+```
+
 ### Migrating from v1.x (legacy self-installer)
 
 Version 1.x copied itself to `%LocalAppData%\Programs\SmartFileMerger` and created Desktop and Start Menu shortcuts. Since v2.0.0 these artifacts are no longer created, updated, or removed by the application. Clean them up once with the following PowerShell snippets, then install via WinGet.

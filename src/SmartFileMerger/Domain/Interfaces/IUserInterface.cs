@@ -36,4 +36,6 @@ public interface IUserInterface
     void ShowWarning(string message);
 
     void ShowError(string message);
+
+    void WaitForExitConfirmation();
 }
