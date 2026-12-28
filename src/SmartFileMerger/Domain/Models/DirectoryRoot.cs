@@ -5,6 +5,9 @@ namespace SmartFileMerger.Domain.Models;
 /// </summary>
 public sealed record DirectoryRoot
 {
+    private const char DoubleQuote = '"';
+    private const char SingleQuote = '\'';
+
     public string FullPath { get; }
 
     public DirectoryRoot(string path)
@@ -14,7 +17,7 @@ public sealed record DirectoryRoot
             throw new ArgumentException("Pfad darf nicht leer sein.", nameof(path));
         }
 
-        var cleaned = path.Trim().Trim('"', '\'');
+        var cleaned = StripMatchingEnclosingQuotes(path.Trim());
         if (string.IsNullOrWhiteSpace(cleaned))
         {
             throw new ArgumentException("Pfad darf nicht leer sein.", nameof(path));
@@ -40,6 +43,18 @@ public sealed record DirectoryRoot
         var parentPath = EnsureTrailingSeparator(potentialParent.FullPath);
         var thisPath = EnsureTrailingSeparator(FullPath);
         return thisPath.StartsWith(parentPath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string StripMatchingEnclosingQuotes(string value)
+    {
+        if (value.Length < 2)
+        {
+            return value;
+        }
+
+        var hasMatchingDoubleQuotes = value[0] == DoubleQuote && value[^1] == DoubleQuote;
+        var hasMatchingSingleQuotes = value[0] == SingleQuote && value[^1] == SingleQuote;
+        return hasMatchingDoubleQuotes || hasMatchingSingleQuotes ? value[1..^1] : value;
     }
 
     private static bool IsRootDirectory(string fullPath, string? root)

@@ -827,6 +827,135 @@ public class SpectreConsoleUserInterfaceTests
         _console.Output.Should().Contain("Bitte gib ein anderes Zielverzeichnis an");
     }
 
+    [Fact]
+    public void PromptConfiguration_WhenDefaultDirectoriesExistAndUserPressesEnter_UsesSuggestedDirectories()
+    {
+        var savedSource = new DirectoryRoot(@"C:\SavedSource");
+        var savedTarget = new DirectoryRoot(@"D:\SavedTarget");
+        var defaults = new AppSettings(savedSource, savedTarget);
+        _fileSystem.DirectoryExists(savedSource.FullPath).Returns(true);
+        _fileSystem.DirectoryExists(savedTarget.FullPath).Returns(true);
+
+        _console.Input.PushTextWithEnter(string.Empty);
+        _console.Input.PushTextWithEnter(string.Empty);
+        _console.Input.PushKey(ConsoleKey.Enter);
+
+        var (source, target, isDryRun) = _sut.PromptConfiguration(defaults);
+
+        source.Should().Be(savedSource);
+        target.Should().Be(savedTarget);
+        isDryRun.Should().BeFalse();
+        _console.Output.Should().Contain(savedSource.FullPath);
+        _console.Output.Should().Contain(savedTarget.FullPath);
+    }
+
+    [Fact]
+    public void PromptConfiguration_WhenUserEntersCustomPathsWithDefaultsPresent_OverridesSuggestedDirectories()
+    {
+        var defaults = new AppSettings(new DirectoryRoot(@"C:\SavedSource"), new DirectoryRoot(@"D:\SavedTarget"));
+        _fileSystem.DirectoryExists(@"C:\SavedSource").Returns(true);
+        _fileSystem.DirectoryExists(@"D:\SavedTarget").Returns(true);
+        _fileSystem.DirectoryExists(@"E:\NewSource").Returns(true);
+        _fileSystem.DirectoryExists(@"F:\NewTarget").Returns(true);
+
+        _console.Input.PushTextWithEnter("\"E:\\NewSource\"");
+        _console.Input.PushTextWithEnter("\"F:\\NewTarget\"");
+        _console.Input.PushKey(ConsoleKey.Enter);
+
+        var (source, target, isDryRun) = _sut.PromptConfiguration(defaults);
+
+        source.FullPath.Should().Be(@"E:\NewSource");
+        target.FullPath.Should().Be(@"F:\NewTarget");
+        isDryRun.Should().BeFalse();
+    }
+
+    [Fact]
+    public void PromptConfiguration_WhenDefaultDirectoriesDoNotExist_OmitsDefaultsAndRequiresManualInput()
+    {
+        var defaults = new AppSettings(new DirectoryRoot(@"Z:\OfflineSource"), new DirectoryRoot(@"Y:\OfflineTarget"));
+        _fileSystem.DirectoryExists(@"Z:\OfflineSource").Returns(false);
+        _fileSystem.DirectoryExists(@"Y:\OfflineTarget").Returns(false);
+        _fileSystem.DirectoryExists(@"C:\RealSource").Returns(true);
+        _fileSystem.DirectoryExists(@"C:\RealTarget").Returns(true);
+
+        _console.Input.PushTextWithEnter(@"C:\RealSource");
+        _console.Input.PushTextWithEnter(@"C:\RealTarget");
+        _console.Input.PushKey(ConsoleKey.Enter);
+
+        var (source, target, _) = _sut.PromptConfiguration(defaults);
+
+        source.FullPath.Should().Be(@"C:\RealSource");
+        target.FullPath.Should().Be(@"C:\RealTarget");
+        _console.Output.Should().NotContain(@"Z:\OfflineSource");
+        _console.Output.Should().NotContain(@"Y:\OfflineTarget");
+    }
+
+    [Theory]
+    [InlineData(@"C:\NewSource", @"C:\NewSource")]
+    [InlineData(@"C:\NewSource", @"C:\NewSource\Archive")]
+    public void PromptConfiguration_WhenSavedTargetConflictsWithChosenSource_DoesNotSuggestSavedTarget(
+        string chosenSourcePath,
+        string savedTargetPath)
+    {
+        var defaults = new AppSettings(new DirectoryRoot(@"C:\OldSource"), new DirectoryRoot(savedTargetPath));
+        _fileSystem.DirectoryExists(@"C:\OldSource").Returns(true);
+        _fileSystem.DirectoryExists(chosenSourcePath).Returns(true);
+        _fileSystem.DirectoryExists(savedTargetPath).Returns(true);
+        _fileSystem.DirectoryExists(@"D:\SafeTarget").Returns(true);
+
+        _console.Input.PushTextWithEnter(chosenSourcePath);
+        _console.Input.PushTextWithEnter(@"D:\SafeTarget");
+        _console.Input.PushKey(ConsoleKey.Enter);
+
+        var (source, target, _) = _sut.PromptConfiguration(defaults);
+
+        source.FullPath.Should().Be(chosenSourcePath);
+        target.FullPath.Should().Be(@"D:\SafeTarget");
+        _console.Output.Should().NotContain($"({savedTargetPath})");
+    }
+
+    [Fact]
+    public void PromptConfiguration_WhenDefaultPathsContainMarkupBrackets_RendersSafelyAndAcceptsEnter()
+    {
+        var savedSource = new DirectoryRoot(@"C:\Fotos [2025]");
+        var savedTarget = new DirectoryRoot(@"D:\Archiv [Backup]");
+        var defaults = new AppSettings(savedSource, savedTarget);
+        _fileSystem.DirectoryExists(savedSource.FullPath).Returns(true);
+        _fileSystem.DirectoryExists(savedTarget.FullPath).Returns(true);
+
+        _console.Input.PushTextWithEnter(string.Empty);
+        _console.Input.PushTextWithEnter(string.Empty);
+        _console.Input.PushKey(ConsoleKey.Enter);
+
+        var (source, target, _) = _sut.PromptConfiguration(defaults);
+
+        source.Should().Be(savedSource);
+        target.Should().Be(savedTarget);
+        _console.Output.Should().Contain(savedSource.FullPath);
+        _console.Output.Should().Contain(savedTarget.FullPath);
+    }
+
+    [Fact]
+    public void PromptConfiguration_WhenDirectoryExistsThrowsForDefaultPath_FallsBackToManualInput()
+    {
+        var defaults = new AppSettings(new DirectoryRoot(@"Z:\BrokenShare"), new DirectoryRoot(@"Y:\BrokenTarget"));
+        _fileSystem.DirectoryExists(@"Z:\BrokenShare").Returns(_ => throw new IOException("network unavailable"));
+        _fileSystem.DirectoryExists(@"Y:\BrokenTarget").Returns(_ => throw new IOException("network unavailable"));
+        _fileSystem.DirectoryExists(@"C:\LocalSource").Returns(true);
+        _fileSystem.DirectoryExists(@"C:\LocalTarget").Returns(true);
+
+        _console.Input.PushTextWithEnter(@"C:\LocalSource");
+        _console.Input.PushTextWithEnter(@"C:\LocalTarget");
+        _console.Input.PushKey(ConsoleKey.Enter);
+
+        var (source, target, _) = _sut.PromptConfiguration(defaults);
+
+        source.FullPath.Should().Be(@"C:\LocalSource");
+        target.FullPath.Should().Be(@"C:\LocalTarget");
+        _console.Output.Should().NotContain(@"Z:\BrokenShare");
+        _console.Output.Should().NotContain(@"Y:\BrokenTarget");
+    }
+
     #endregion
 
     #region Guard Clause Tests

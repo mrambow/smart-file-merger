@@ -55,6 +55,7 @@ public static class Program
         var services = new ServiceCollection();
 
         services.AddSingleton<IFileSystemService, WindowsFileSystemService>();
+        services.AddSingleton<IAppSettingsService, JsonAppSettingsService>();
         services.AddSingleton<IUserInterface, SpectreConsoleUserInterface>();
         services.AddSingleton<IUpdateCheckService, GitHubUpdateCheckService>();
 
@@ -85,7 +86,7 @@ public static class Program
             ui.ShowHeader();
             await ShowUpdateNoticeIfAvailableAsync(serviceProvider, ui);
 
-            var configuration = ResolveConfiguration(hasCliConfig, cliConfig, ui);
+            var configuration = ResolveConfiguration(serviceProvider, hasCliConfig, cliConfig, ui);
             return await ExecuteMergeWorkflowAsync(serviceProvider, ui, configuration);
         }
         catch (Exception ex)
@@ -142,9 +143,37 @@ public static class Program
         }
 
         var summary = await orchestrator.ExecuteAsync(source, target, isDryRun);
+        SaveLastDirectoriesSafely(serviceProvider, source, target, isDryRun);
         ui.DisplayMergeSummary(summary);
 
         return summary.ErrorsOccurred > 0 ? ErrorExitCode : SuccessExitCode;
+    }
+
+    private static void SaveLastDirectoriesSafely(
+        IServiceProvider serviceProvider,
+        DirectoryRoot source,
+        DirectoryRoot target,
+        bool isDryRun)
+    {
+        if (isDryRun)
+        {
+            return;
+        }
+
+        var settingsService = serviceProvider.GetService<IAppSettingsService>();
+        if (settingsService is null)
+        {
+            return;
+        }
+
+        try
+        {
+            settingsService.Save(AppSettings.Empty.WithDirectories(source, target));
+        }
+        catch
+        {
+            // Persistenzfehler dürfen den Merge-Vorgang niemals abbrechen
+        }
     }
 
     private static void WaitForExitIfRequired(IUserInterface ui, bool shouldWaitForExit)
@@ -158,6 +187,7 @@ public static class Program
     }
 
     private static (DirectoryRoot Source, DirectoryRoot Target, bool IsDryRun) ResolveConfiguration(
+        IServiceProvider serviceProvider,
         bool hasCliConfig,
         (DirectoryRoot Source, DirectoryRoot Target, bool IsDryRun) cliConfig,
         IUserInterface ui)
@@ -167,7 +197,26 @@ public static class Program
             return cliConfig;
         }
 
-        return ui.PromptConfiguration();
+        var settingsService = serviceProvider.GetService<IAppSettingsService>();
+        if (settingsService is null)
+        {
+            return ui.PromptConfiguration();
+        }
+
+        var settings = LoadSettingsSafely(settingsService);
+        return ui.PromptConfiguration(settings);
+    }
+
+    private static AppSettings LoadSettingsSafely(IAppSettingsService settingsService)
+    {
+        try
+        {
+            return settingsService.Load();
+        }
+        catch
+        {
+            return AppSettings.Empty;
+        }
     }
 
     private static bool TryParseCommandLineArguments(
