@@ -416,4 +416,42 @@ public sealed class WindowsFileSystemServiceIntegrationTests : IDisposable
 
         act.Should().NotThrow();
     }
+
+    [Fact]
+    public void WriteAllText_AndReadAllText_WhenParentDirectoryDoesNotExist_CreatesDirectoryAndRoundTripsContent()
+    {
+        var configPath = Path.Combine(_testDirectory, "nested", "SmartFileMerger", "config.json");
+        const string expectedContent = "{\n  \"lastSourceDirectory\": \"C:\\\\Source\"\n}";
+
+        _sut.WriteAllText(configPath, expectedContent);
+        var actualContent = _sut.ReadAllText(configPath);
+
+        Directory.Exists(Path.GetDirectoryName(configPath)!).Should().BeTrue();
+        actualContent.Should().Be(expectedContent);
+    }
+
+    [Fact]
+    public void WriteAllText_WhenTargetFileIsReadOnly_OverwritesSuccessfully()
+    {
+        var configPath = Path.Combine(_testDirectory, "readonly_config.json");
+        File.WriteAllText(configPath, "old");
+        File.SetAttributes(configPath, FileAttributes.ReadOnly);
+
+        var act = () => _sut.WriteAllText(configPath, "new");
+
+        act.Should().NotThrow();
+        File.ReadAllText(configPath).Should().Be("new");
+    }
+
+    [Fact]
+    public void ReadAllText_AndWriteAllText_WhenArgumentsAreNull_ThrowArgumentNullException()
+    {
+        var actRead = () => _sut.ReadAllText(null!);
+        var actWritePath = () => _sut.WriteAllText(null!, "content");
+        var actWriteContent = () => _sut.WriteAllText(Path.Combine(_testDirectory, "file.txt"), null!);
+
+        actRead.Should().Throw<ArgumentNullException>();
+        actWritePath.Should().Throw<ArgumentNullException>();
+        actWriteContent.Should().Throw<ArgumentNullException>();
+    }
 }

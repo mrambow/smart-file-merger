@@ -21,6 +21,10 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
     private const char SingleQuote = '\'';
     private const char ReplacementChar = '\uFFFD';
     private const string ExitConfirmationPrompt = "\n[dim]Drücke eine beliebige Taste zum Beenden …[/]";
+    private const string SourcePromptLabel = "Quellverzeichnis (Source):";
+    private const string TargetPromptLabel = "Zielverzeichnis (Target):";
+    private const string PromptStyleCyan = "cyan";
+    private const string SourceMissingErrorMarkup = "[red]Quellverzeichnis existiert nicht.[/]";
 
     private readonly IAnsiConsole _console;
     private readonly IFileSystemService _fileSystemService;
@@ -62,10 +66,13 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
         _console.Write(panel);
     }
 
-    public (DirectoryRoot Source, DirectoryRoot Target, bool IsDryRun) PromptConfiguration()
+    public (DirectoryRoot Source, DirectoryRoot Target, bool IsDryRun) PromptConfiguration(AppSettings? defaultSettings = null)
     {
-        var source = PromptSourceDirectory();
-        var target = PromptTargetDirectory(source);
+        var settings = defaultSettings ?? AppSettings.Empty;
+        var suggestedSource = settings.GetSuggestedSource(SafeDirectoryExists);
+        var source = PromptSourceDirectory(suggestedSource);
+        var suggestedTarget = settings.GetSuggestedTarget(source, SafeDirectoryExists);
+        var target = PromptTargetDirectory(source, suggestedTarget);
         var isDryRun = PromptExecutionMode();
 
         return (source, target, isDryRun);
@@ -235,14 +242,27 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
 
     #region Private Helpers - Prompts
 
-    private DirectoryRoot PromptSourceDirectory()
+    private DirectoryRoot PromptSourceDirectory(DirectoryRoot? defaultSource)
     {
-        var prompt = new TextPrompt<string>("Quellverzeichnis (Source):")
-            .PromptStyle("cyan")
-            .Validate(ValidateSourcePath);
+        var currentDefault = defaultSource;
+        while (true)
+        {
+            var selected = PromptAndValidateSourcePath(currentDefault);
+            if (SafeDirectoryExists(selected))
+            {
+                return selected;
+            }
 
+            _console.MarkupLine(SourceMissingErrorMarkup);
+            currentDefault = null;
+        }
+    }
+
+    private DirectoryRoot PromptAndValidateSourcePath(DirectoryRoot? defaultSource)
+    {
+        var prompt = CreateDirectoryPrompt(SourcePromptLabel, defaultSource, ValidateSourcePath);
         var path = _console.Prompt(prompt);
-        return new DirectoryRoot(CleanPath(path));
+        return ResolvePromptedDirectory(path, defaultSource);
     }
 
     private ValidationResult ValidateSourcePath(string? input)
@@ -258,7 +278,7 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
             var root = new DirectoryRoot(cleaned);
             if (!_fileSystemService.DirectoryExists(root.FullPath))
             {
-                return ValidationResult.Error("[red]Quellverzeichnis existiert nicht.[/]");
+                return ValidationResult.Error(SourceMissingErrorMarkup);
             }
         }
         catch (Exception ex)
@@ -269,28 +289,75 @@ public sealed class SpectreConsoleUserInterface : IUserInterface
         return ValidationResult.Success();
     }
 
-    private DirectoryRoot PromptTargetDirectory(DirectoryRoot source)
+    private DirectoryRoot PromptTargetDirectory(DirectoryRoot source, DirectoryRoot? defaultTarget)
     {
+        var currentDefault = defaultTarget;
         while (true)
         {
-            var targetRoot = PromptAndValidateTargetPath(source);
+            var targetRoot = PromptAndValidateTargetPath(source, currentDefault);
             if (EnsureTargetDirectoryExists(targetRoot))
             {
                 return targetRoot;
             }
 
+            currentDefault = null;
             _console.MarkupLine("[yellow]Bitte gib ein anderes Zielverzeichnis an.[/]");
         }
     }
 
-    private DirectoryRoot PromptAndValidateTargetPath(DirectoryRoot source)
+    private DirectoryRoot PromptAndValidateTargetPath(DirectoryRoot source, DirectoryRoot? defaultTarget)
     {
-        var prompt = new TextPrompt<string>("Zielverzeichnis (Target):")
-            .PromptStyle("cyan")
-            .Validate(input => ValidateTargetPath(input, source));
+        var prompt = CreateDirectoryPrompt(
+            TargetPromptLabel,
+            defaultTarget,
+            input => ValidateTargetPath(input, source));
 
         var path = _console.Prompt(prompt);
-        return new DirectoryRoot(CleanPath(path));
+        return ResolvePromptedDirectory(path, defaultTarget);
+    }
+
+    private bool SafeDirectoryExists(DirectoryRoot directory)
+    {
+        try
+        {
+            return _fileSystemService.DirectoryExists(directory.FullPath);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static TextPrompt<string> CreateDirectoryPrompt(
+        string label,
+        DirectoryRoot? defaultDirectory,
+        Func<string, ValidationResult> validator)
+    {
+        if (defaultDirectory is null)
+        {
+            return new TextPrompt<string>(label)
+                .PromptStyle(PromptStyleCyan)
+                .Validate(validator);
+        }
+
+        var promptTitle = $"{label} [grey]({EscapeForMarkup(defaultDirectory.FullPath)})[/]";
+        return new TextPrompt<string>(promptTitle)
+            .PromptStyle(PromptStyleCyan)
+            .DefaultValue(defaultDirectory.FullPath)
+            .HideDefaultValue()
+            .WithConverter(SanitizeTerminalText)
+            .Validate(validator);
+    }
+
+    private static DirectoryRoot ResolvePromptedDirectory(string promptedPath, DirectoryRoot? defaultDirectory)
+    {
+        if (defaultDirectory is not null &&
+            string.Equals(promptedPath, defaultDirectory.FullPath, StringComparison.Ordinal))
+        {
+            return defaultDirectory;
+        }
+
+        return new DirectoryRoot(CleanPath(promptedPath));
     }
 
     private static ValidationResult ValidateTargetPath(string? input, DirectoryRoot source)

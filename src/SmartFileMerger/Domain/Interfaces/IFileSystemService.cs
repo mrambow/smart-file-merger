@@ -24,4 +24,8 @@ public interface IFileSystemService
     void DeleteFile(string fullPath);
 
     void RemoveEmptyDirectories(DirectoryRoot root);
+
+    string ReadAllText(string fullPath);
+
+    void WriteAllText(string fullPath, string content);
 }

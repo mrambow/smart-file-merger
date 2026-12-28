@@ -34,7 +34,7 @@ Unlike basic file copy tools, SmartFileMerger is designed for real-world scenari
    - Gracefully handles file locks (`IOException` sharing violations) by logging errors and continuing with the next item instead of crashing.
 
 6. **Interactive Wizard & Simulation Mode (`--dry-run`)**  
-   Run interactively with path autocomplete and prompts, or pass CLI arguments. With `--dry-run`, test the entire merge operation without writing or moving any files on disk.
+   Run interactively with path autocomplete and prompts, or pass CLI arguments. The interactive wizard persists the last confirmed source and target directories in `%LocalAppData%\SmartFileMerger\config.json` and suggests them as defaults when still available. With `--dry-run`, test the entire merge operation without writing or moving any files on disk.
 
 7. **GitHub Update Notification**  
    Non-blocking check against GitHub Releases at startup with an unobtrusive notice (including the `winget upgrade` command) when a newer version is available. The application never modifies or replaces itself.
@@ -48,10 +48,10 @@ SmartFileMerger follows a pragmatic Clean Architecture / Domain-Driven Design pa
 ```text
 src/SmartFileMerger/
 ├── Domain/
-│   ├── Models/         # Strongly-typed records: DirectoryRoot, RelativeFilePath, FileConflict, etc.
-│   └── Interfaces/     # IFileSystemService, IUserInterface, IConflictResolutionStrategy, etc.
+│   ├── Models/         # Strongly-typed records: DirectoryRoot, RelativeFilePath, FileConflict, AppSettings, etc.
+│   └── Interfaces/     # IFileSystemService, IAppSettingsService, IUserInterface, IConflictResolutionStrategy, etc.
 ├── Application/        # MergeOrchestrator, ConflictResolutionRunner, Strategy implementations
-├── Infrastructure/     # WindowsFileSystemService (System.IO, Win32 calls), GitHubUpdateCheckService
+├── Infrastructure/     # WindowsFileSystemService (System.IO, Win32 calls), JsonAppSettingsService, GitHubUpdateCheckService
 └── Presentation/       # SpectreConsoleUserInterface (terminal prompts, tables, formatting)
 ```
 

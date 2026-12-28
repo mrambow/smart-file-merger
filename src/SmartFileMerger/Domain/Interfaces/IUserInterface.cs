@@ -11,7 +11,7 @@ public interface IUserInterface
 
     void ShowUpdateNotice(string latestVersion, string releaseUrl);
 
-    (DirectoryRoot Source, DirectoryRoot Target, bool IsDryRun) PromptConfiguration();
+    (DirectoryRoot Source, DirectoryRoot Target, bool IsDryRun) PromptConfiguration(AppSettings? defaultSettings = null);
 
     bool ConfirmMerge(DirectoryRoot source, DirectoryRoot target, bool isDryRun);
 

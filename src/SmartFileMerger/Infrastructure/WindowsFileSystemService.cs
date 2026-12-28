@@ -131,6 +131,26 @@ public sealed class WindowsFileSystemService : IFileSystemService
         CleanEmptyDirectoriesRecursively(root.FullPath, root.FullPath);
     }
 
+    public string ReadAllText(string fullPath)
+    {
+        ArgumentNullException.ThrowIfNull(fullPath);
+        return File.ReadAllText(fullPath);
+    }
+
+    public void WriteAllText(string fullPath, string content)
+    {
+        ArgumentNullException.ThrowIfNull(fullPath);
+        ArgumentNullException.ThrowIfNull(content);
+
+        EnsureDirectoryExistsForFile(fullPath);
+        if (File.Exists(fullPath))
+        {
+            StripRestrictingAttributes(fullPath);
+        }
+
+        File.WriteAllText(fullPath, content);
+    }
+
     private static ScannedFile CreateScannedFile(string rootFullPath, ref FileSystemEntry entry)
     {
         var relativePath = RelativeFilePath.FromScannedPath(Path.GetRelativePath(rootFullPath, entry.ToFullPath()));
