@@ -157,6 +157,26 @@ public sealed class JsonAppSettingsServiceTests
     }
 
     [Fact]
+    public void Save_ThenLoad_WhenPathsEndWithApostropheOrWereQuoted_PreservesExactNormalizedPaths()
+    {
+        string? writtenJson = null;
+        _fileSystem.WriteAllText(ConfigPath, Arg.Do<string>(content => writtenJson = content));
+        _fileSystem.FileExists(ConfigPath).Returns(_ => writtenJson is not null);
+        _fileSystem.ReadAllText(ConfigPath).Returns(_ => writtenJson!);
+
+        var source = new DirectoryRoot(@"C:\Data\Archiv'\");
+        var target = new DirectoryRoot("\"D:\\Backup\\Target\"");
+        var expected = new AppSettings(source, target);
+
+        _sut.Save(expected);
+        var loaded = _sut.Load();
+
+        loaded.LastSourceDirectory.Should().Be(new DirectoryRoot(@"C:\Data\Archiv'"));
+        loaded.LastTargetDirectory.Should().Be(new DirectoryRoot(@"D:\Backup\Target"));
+        loaded.Should().Be(expected);
+    }
+
+    [Fact]
     public void Save_WhenSettingsIsNull_ThrowsArgumentNullException()
     {
         var act = () => _sut.Save(null!);

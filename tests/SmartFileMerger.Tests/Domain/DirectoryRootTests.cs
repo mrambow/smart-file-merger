@@ -39,6 +39,21 @@ public sealed class DirectoryRootTests
     }
 
     [Theory]
+    [InlineData(@"C:\Data\Archiv'", @"C:\Data\Archiv'")]
+    [InlineData(@"C:\Data\Archiv'\", @"C:\Data\Archiv'")]
+    [InlineData("\"C:\\Data\\Archiv'\"", @"C:\Data\Archiv'")]
+    public void Constructor_WhenPathEndsWithApostrophe_PreservesApostropheIdempotently(
+        string inputPath,
+        string expectedFullPath)
+    {
+        var first = new DirectoryRoot(inputPath);
+        var reloaded = new DirectoryRoot(first.FullPath);
+
+        first.FullPath.Should().Be(expectedFullPath);
+        reloaded.FullPath.Should().Be(expectedFullPath);
+    }
+
+    [Theory]
     [InlineData(@"C:\", @"C:\")]
     [InlineData(@"C:/", @"C:\")]
     [InlineData("\"C:\\\"", @"C:\")]

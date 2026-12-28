@@ -143,7 +143,7 @@ public static class Program
         }
 
         var summary = await orchestrator.ExecuteAsync(source, target, isDryRun);
-        SaveLastDirectoriesSafely(serviceProvider, source, target);
+        SaveLastDirectoriesSafely(serviceProvider, source, target, isDryRun);
         ui.DisplayMergeSummary(summary);
 
         return summary.ErrorsOccurred > 0 ? ErrorExitCode : SuccessExitCode;
@@ -152,8 +152,14 @@ public static class Program
     private static void SaveLastDirectoriesSafely(
         IServiceProvider serviceProvider,
         DirectoryRoot source,
-        DirectoryRoot target)
+        DirectoryRoot target,
+        bool isDryRun)
     {
+        if (isDryRun)
+        {
+            return;
+        }
+
         var settingsService = serviceProvider.GetService<IAppSettingsService>();
         if (settingsService is null)
         {

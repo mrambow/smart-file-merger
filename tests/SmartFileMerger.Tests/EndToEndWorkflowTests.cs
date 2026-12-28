@@ -1006,6 +1006,80 @@ public sealed class EndToEndWorkflowTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsync_WhenDryRunMergeConfirmed_DoesNotSaveAppSettings()
+    {
+        var services = new ServiceCollection();
+        var ui = CreateMockUi();
+        var updateCheck = Substitute.For<IUpdateCheckService>();
+        var fileSystem = Substitute.For<IFileSystemService>();
+        var settingsService = Substitute.For<IAppSettingsService>();
+
+        var source = new DirectoryRoot(_sourceDir);
+        var target = new DirectoryRoot(_targetDir);
+
+        fileSystem.DirectoryExists(source.FullPath).Returns(true);
+        fileSystem.DirectoryExists(target.FullPath).Returns(true);
+        fileSystem.ScanFiles(source).Returns([]);
+        settingsService.Load().Returns(AppSettings.Empty);
+        ui.PromptConfiguration(AppSettings.Empty).Returns((source, target, true));
+        ui.ConfirmMerge(source, target, true).Returns(true);
+        updateCheck.CheckForUpdateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                   .Returns((false, string.Empty, string.Empty));
+
+        services.AddSingleton(fileSystem);
+        services.AddSingleton(settingsService);
+        services.AddSingleton(ui);
+        services.AddSingleton(updateCheck);
+        services.AddSingleton<ConflictResolutionRunner>();
+        services.AddSingleton<MergeOrchestrator>();
+        services.AddTransient<IConflictResolutionStrategy, OverwriteTargetStrategy>();
+
+        using var provider = services.BuildServiceProvider();
+
+        var exitCode = await Program.RunAsync(provider, ui);
+
+        exitCode.Should().Be(0);
+        settingsService.DidNotReceive().Save(Arg.Any<AppSettings>());
+    }
+
+    [Fact]
+    public async Task RunAsync_WhenRegularMergeConfirmed_SavesAppSettings()
+    {
+        var services = new ServiceCollection();
+        var ui = CreateMockUi();
+        var updateCheck = Substitute.For<IUpdateCheckService>();
+        var fileSystem = Substitute.For<IFileSystemService>();
+        var settingsService = Substitute.For<IAppSettingsService>();
+
+        var source = new DirectoryRoot(_sourceDir);
+        var target = new DirectoryRoot(_targetDir);
+
+        fileSystem.DirectoryExists(source.FullPath).Returns(true);
+        fileSystem.DirectoryExists(target.FullPath).Returns(true);
+        fileSystem.ScanFiles(source).Returns([]);
+        settingsService.Load().Returns(AppSettings.Empty);
+        ui.PromptConfiguration(AppSettings.Empty).Returns((source, target, false));
+        ui.ConfirmMerge(source, target, false).Returns(true);
+        updateCheck.CheckForUpdateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                   .Returns((false, string.Empty, string.Empty));
+
+        services.AddSingleton(fileSystem);
+        services.AddSingleton(settingsService);
+        services.AddSingleton(ui);
+        services.AddSingleton(updateCheck);
+        services.AddSingleton<ConflictResolutionRunner>();
+        services.AddSingleton<MergeOrchestrator>();
+        services.AddTransient<IConflictResolutionStrategy, OverwriteTargetStrategy>();
+
+        using var provider = services.BuildServiceProvider();
+
+        var exitCode = await Program.RunAsync(provider, ui);
+
+        exitCode.Should().Be(0);
+        settingsService.Received(1).Save(new AppSettings(source, target));
+    }
+
+    [Fact]
     public async Task ExecuteWorkflowAsync_AcrossTwoInteractiveRuns_SavesAndReusesLastDirectoriesFromConfigFile()
     {
         var configPath = Path.Combine(_tempRoot, "config.json");
